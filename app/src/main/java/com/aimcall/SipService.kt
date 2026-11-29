@@ -171,6 +171,10 @@ class SipService : Service() {
     }
     fun setMuted(muted: Boolean) = sipEngine.setMuted(muted)
     fun sendDtmf(digit: Char) = sipEngine.sendDtmf(digit)
+    fun clearCallHistory() {
+        callHistoryStore.clear()
+        historyCallback?.invoke(emptyList())
+    }
     fun selectAudioEndpoint(id: String): Boolean =
         ::telecomController.isInitialized && telecomController.selectEndpoint(id)
 
