@@ -69,6 +69,10 @@ class SipEngine(
         check(params.setIdentityAddress(identity) == 0) { "Invalid SIP identity" }
         check(params.setServerAddress(server) == 0) { "Invalid SIP server address" }
         params.setTransport(TransportType.Udp)
+        val natPolicy = sipCore.createNatPolicy()
+        natPolicy.setStunServer("stun.zoiper.com:3478")
+        natPolicy.setStunEnabled(true)
+        params.setNatPolicy(natPolicy)
         params.setExpires(60)
         params.setRegisterEnabled(true)
 
