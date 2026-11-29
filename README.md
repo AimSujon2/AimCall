@@ -1,36 +1,34 @@
 # AimCall
 
-AimCall is an Android SIP softphone project built with Kotlin, Jetpack Compose, and the Liblinphone Android SDK.
+AimCall is an Android SIP softphone built with Kotlin, Jetpack Compose, and the Liblinphone Android SDK.
 
 ## Current implementation
 
-- SIP account registration using runtime-entered credentials.
-- UDP transport, 60-second registration expiry, and STUN configuration.
-- Outgoing SIP calls and incoming-call state handling.
-- Answer and end call controls.
-- Microphone mute/unmute.
-- Explicit audio call parameters and microphone selection for outgoing calls.
-- Responsive dark Compose interface with human-readable call progress.
-- GitHub Actions debug APK build.
+- SIP registration over UDP with configurable server and port.
+- Encrypted SIP account persistence using Android Keystore-backed AES-GCM.
+- SIP engine lifecycle managed by a started/bound Android service.
+- Incoming and outgoing audio calls, answer/end, microphone mute/unmute, and DTMF.
+- AndroidX Core-Telecom integration and audio endpoint selection.
+- Active-call foreground notification with call actions and a partial wake lock.
+- Scrollable dark Compose UI with human-readable call states and call duration.
+- Persistent call history (up to 50 records), search, filters, sorting, summary counts, redial, copy, per-entry delete, clear-all, and CSV sharing.
+- GitHub Actions workflow for debug APK builds.
 
-## Current limitations
+## Important limitations
 
-- The latest microphone configuration change has compiled, but must still be verified on the target phone for two-way audio.
-- SIP Core is currently owned by the Activity. Background execution and screen-off call continuity are not production-ready.
-- AndroidX Core-Telecom / ConnectionService integration and ongoing call notifications are not implemented.
-- Incoming-call delivery after process death is not guaranteed. Provider push support has not been established.
-- Speaker/Bluetooth endpoint controls, DTMF, hold, call history, and recording are not implemented.
-- Credentials are currently session-only and are not restored after process death.
-- SIP port 5060 is an initial default and has not been confirmed by the provider.
+- A successful CI build does not prove audio, Bluetooth routing, screen-off continuity, or background behavior on a physical device. These must be tested on the target phone.
+- Incoming-call delivery after the app process is killed is not guaranteed. Provider-supported push integration has not been confirmed.
+- The current workflow produces a debug APK. A signed release build and release verification are still pending.
+- SIP port 5060 is a configurable initial default and should be confirmed with the SIP provider.
 
-See [the technical review and phased roadmap](docs/TECHNICAL_REVIEW_AND_ROADMAP.md) for the audit and next milestones.
+See [the technical review and phased roadmap](docs/TECHNICAL_REVIEW_AND_ROADMAP.md) for the remaining work and test plan.
 
 ## Build
 
-Open the project in Android Studio with JDK 17 and a compatible Android Gradle Plugin, or use the GitHub Actions workflow to build a debug APK.
+Open the project in Android Studio with JDK 17, or use the GitHub Actions workflow to build a debug APK.
 
-Never commit SIP passwords, API keys, or other credentials.
+Never commit SIP passwords, API keys, signing keys, or other credentials.
 
 ## SDK licensing
 
-The Liblinphone Android SDK used by this project is documented as GPLv3. Review the GPLv3 obligations and whether a commercial license is required before distributing a production build. See the [official Liblinphone 5.5 API documentation](https://download.linphone.org/releases/docs/liblinphone/5.5/java/index.html).
+The Liblinphone Android SDK used by this project is documented as GPLv3. Review the GPLv3 obligations or obtain an appropriate commercial license before distributing a production build. See the [official Liblinphone 5.5 API documentation](https://download.linphone.org/releases/docs/liblinphone/5.5/java/index.html).
