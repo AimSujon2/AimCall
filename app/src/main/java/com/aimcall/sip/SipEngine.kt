@@ -41,6 +41,12 @@ class SipEngine(
             state: Call.State,
             message: String
         ) {
+            if (state == Call.State.StreamsRunning) {
+                // Explicitly restore capture after media negotiation. CallParams only
+                // controls the initial state; Call controls the live microphone.
+                core.setMicEnabled(true)
+                call.setMicrophoneMuted(false)
+            }
             activeCall = if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) null else call
             onCallChanged(activeCall, state, message)
         }
@@ -100,13 +106,30 @@ class SipEngine(
             "sip:${destination.trim()}@$domain"
         }
         val address = factory.createAddress(target) ?: error("Invalid destination")
-        val call = sipCore.inviteAddress(address) ?: error("Could not start the call")
+
+        // Build explicit bidirectional audio parameters and select the system's
+        // current default microphone instead of relying on implicit SDK defaults.
+        sipCore.configureAudioSession()
+        sipCore.setMicEnabled(true)
+        val callParams = sipCore.createCallParams(null)
+            ?: error("Could not create call audio parameters")
+        callParams.setAudioEnabled(true)
+        callParams.setMicEnabled(true)
+        sipCore.defaultInputAudioDevice?.let { callParams.setInputAudioDevice(it) }
+
+        val call = sipCore.inviteAddressWithParams(address, callParams)
+            ?: error("Could not start the call")
+        call.setMicrophoneMuted(false)
         activeCall = call
     }
 
     fun answerCall() {
-        val call = activeCall ?: core?.currentCall ?: error("No incoming call")
+        val sipCore = core ?: error("Connect the SIP account first")
+        val call = activeCall ?: sipCore.currentCall ?: error("No incoming call")
+        sipCore.configureAudioSession()
+        sipCore.setMicEnabled(true)
         check(call.accept() == 0) { "Could not answer the call" }
+        call.setMicrophoneMuted(false)
     }
 
     fun declineOrHangUp() {
