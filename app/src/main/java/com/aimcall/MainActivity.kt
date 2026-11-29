@@ -158,7 +158,7 @@ class MainActivity : ComponentActivity() {
                         if (callHistory.isEmpty()) {
                             callMessage = "There is no call history to export"
                         } else {
-                            fun csv(value: String) = "\\"${value.replace("\\"", "\\"\\"")}\\""
+                            fun csv(value: String) = "\"${value.replace("\"", "\"\"")}\""
                             val rows = buildList {
                                 add("Direction,Address,Date and time,Duration seconds,Result")
                                 callHistory.forEach { entry ->
@@ -169,7 +169,7 @@ class MainActivity : ComponentActivity() {
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/csv"
                                 putExtra(Intent.EXTRA_SUBJECT, "AimCall call history")
-                                putExtra(Intent.EXTRA_TEXT, rows.joinToString("\\n"))
+                                putExtra(Intent.EXTRA_TEXT, rows.joinToString("\n"))
                             }
                             startActivity(Intent.createChooser(shareIntent, "Export call history"))
                         }
