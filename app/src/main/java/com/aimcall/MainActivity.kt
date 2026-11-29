@@ -58,6 +58,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aimcall.SipService
+import com.aimcall.telecom.AudioEndpoint
+import androidx.core.telecom.CallEndpointCompat
 import org.linphone.core.Call
 import org.linphone.core.RegistrationState
 
@@ -76,6 +78,8 @@ class MainActivity : ComponentActivity() {
     private var callStatus by mutableStateOf("IDLE")
     private var callMessage by mutableStateOf("Ready when you are")
     private var isMuted by mutableStateOf(false)
+    private var audioEndpoints by mutableStateOf<List<AudioEndpoint>>(emptyList())
+    private var currentAudioEndpointId by mutableStateOf<String?>(null)
     private var registrationStatus by mutableStateOf("NOT CONNECTED")
     private var registrationMessage by mutableStateOf("Add your SIP account to get started")
 
@@ -98,6 +102,12 @@ class MainActivity : ComponentActivity() {
                         if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) {
                             isMuted = false
                         }
+                    }
+                },
+                onAudioEndpointsChanged = { endpoints, current ->
+                    runOnUiThread {
+                        audioEndpoints = endpoints
+                        currentAudioEndpointId = current?.id
                     }
                 }
             )
@@ -134,6 +144,17 @@ class MainActivity : ComponentActivity() {
                     callStatus = callStatus,
                     callMessage = callMessage,
                     isMuted = isMuted,
+                    audioEndpoints = audioEndpoints,
+                    currentAudioEndpointId = currentAudioEndpointId,
+                    onSelectAudioEndpoint = { endpointId ->
+                        try {
+                            val selected = checkNotNull(sipService) { "SIP service is starting" }
+                                .selectAudioEndpoint(endpointId)
+                            if (!selected) callMessage = "Audio route is not ready yet. Try again."
+                        } catch (error: Exception) {
+                            callMessage = error.message ?: "Could not change audio route"
+                        }
+                    },
                     onToggleMute = {
                         try {
                             val next = !isMuted
@@ -215,7 +236,7 @@ class MainActivity : ComponentActivity() {
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     override fun onDestroy() {
-        sipService?.setCallbacks(null, null)
+        sipService?.setCallbacks(null, null, null)
         if (serviceBound) {
             unbindService(serviceConnection)
             serviceBound = false
@@ -235,6 +256,9 @@ private fun AimCallScreen(
     callStatus: String,
     callMessage: String,
     isMuted: Boolean,
+    audioEndpoints: List<AudioEndpoint>,
+    currentAudioEndpointId: String?,
+    onSelectAudioEndpoint: (String) -> Unit,
     onToggleMute: () -> Unit,
     onCall: (String) -> Unit,
     onAnswer: () -> Unit,
@@ -412,6 +436,36 @@ private fun AimCallScreen(
                         }
                     }
                     if (callStatus == Call.State.StreamsRunning.name) {
+                        if (audioEndpoints.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("AUDIO OUTPUT", color = TextSecondary, fontSize = 10.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold)
+                                audioEndpoints.forEach { endpoint ->
+                                    val endpointLabel = when (endpoint.type) {
+                                        CallEndpointCompat.TYPE_EARPIECE -> "Phone earpiece"
+                                        CallEndpointCompat.TYPE_SPEAKER -> "Speaker"
+                                        CallEndpointCompat.TYPE_BLUETOOTH -> endpoint.name.ifBlank { "Bluetooth" }
+                                        CallEndpointCompat.TYPE_WIRED_HEADSET -> endpoint.name.ifBlank { "Wired headset" }
+                                        CallEndpointCompat.TYPE_STREAMING -> endpoint.name.ifBlank { "External audio" }
+                                        else -> endpoint.name.ifBlank { "Audio device" }
+                                    }
+                                    Button(
+                                        onClick = { onSelectAudioEndpoint(endpoint.id) },
+                                        modifier = Modifier.fillMaxWidth().height(42.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (endpoint.id == currentAudioEndpointId) Color(0xFF174B43) else SurfaceRaised,
+                                            contentColor = if (endpoint.id == currentAudioEndpointId) Accent else TextPrimary
+                                        )
+                                    ) {
+                                        Text(
+                                            if (endpoint.id == currentAudioEndpointId) "✓  $endpointLabel" else endpointLabel,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         Button(
                             onClick = onToggleMute,
                             modifier = Modifier.fillMaxWidth().height(46.dp),
