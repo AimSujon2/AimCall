@@ -24,7 +24,8 @@
 - STUN: use default; server `stun.zoiper.com`, port `3478`, refresh period `30` seconds.
 - Zoiper Connectivity screen separately shows Push transport TCP, but Push Proxy is locked behind a subscription. This is not the SIP account transport.
 - Username is visible in the user's screenshot but must not be copied into source control or logs. Password is masked and must be entered locally in the app.
-- SIP server port, outbound proxy, codec preferences, provider push support, and the enabled states of RPORT/STUN advanced options remain unverified.
+- The Zoiper Host field contains only the IP address, with no explicit port shown. Use UDP port 5060 only as an initial default-port test; the provider's actual port remains unverified until registration succeeds or the ISP confirms it.
+- Outbound proxy, codec preferences, provider push support, and the enabled states of RPORT/STUN advanced options remain unverified.
 
 ## Release gates
 - Debug and release builds pass CI.
