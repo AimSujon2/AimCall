@@ -51,6 +51,8 @@ class SipService : Service() {
     private lateinit var sipEngine: SipEngine
     private var callForeground = false
     private var incomingCall = false
+    private var externalTelecomCall = false
+    private var pendingExternalDestination: String? = null
     private var callWakeLock: PowerManager.WakeLock? = null
     private lateinit var telecomController: TelecomCallController
 
@@ -70,6 +72,7 @@ class SipService : Service() {
                     lastRegistrationState = state
                     lastRegistrationMessage = message
                     registrationCallback?.invoke(state, message)
+                    completePendingExternalCall(state, message)
                 }
             },
             onCallChanged = { call, state, message ->
@@ -96,19 +99,24 @@ class SipService : Service() {
                             activeCallAnswered = false
                             activeCallRecorded = false
                             val address = call?.remoteAddress?.asStringUriOnly() ?: "sip:outgoing@aimcall.local"
-                            telecomController.registerCall("Outgoing call", address, false)
+                            if (!externalTelecomCall) telecomController.registerCall("Outgoing call", address, false)
+                            AimCallConnectionService.onSipCallState(state)
                         }
                         Call.State.StreamsRunning -> {
                             activeCallAnswered = true
                             if (activeCallConnectedAt == 0L) activeCallConnectedAt = System.currentTimeMillis()
-                            telecomController.markConnected()
+                            if (!externalTelecomCall) telecomController.markConnected()
+                            AimCallConnectionService.onSipCallState(state)
                             incomingCall = false
                             if (callForeground) updateCallNotification() else startCallForeground()
                         }
                         Call.State.End, Call.State.Released, Call.State.Error -> {
                             if (state == Call.State.End || state == Call.State.Error) recordFinishedCall(state)
                             incomingCall = false
-                            telecomController.markRemoteEnded()
+                            if (!externalTelecomCall) telecomController.markRemoteEnded()
+                            AimCallConnectionService.onSipCallState(state)
+                            externalTelecomCall = false
+                            pendingExternalDestination = null
                             stopCallForeground()
                         }
                         else -> Unit
@@ -127,14 +135,18 @@ class SipService : Service() {
         )
         // Restore the last account only after the SIP engine and callbacks are ready.
         sipAccountStore.load()?.let { account ->
-            runCatching { sipEngine.register(account.username, account.password, account.domain, account.port) }
+            runCatching {
+                SipPhoneAccountManager.register(applicationContext)
+                sipEngine.register(account.username, account.password, account.domain, account.port)
+            }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_NOTIFICATION_ANSWER -> answerCall()
-            ACTION_NOTIFICATION_HANGUP -> declineOrHangUp()
+            ACTION_NOTIFICATION_HANGUP, ACTION_EXTERNAL_HANGUP -> declineOrHangUp()
+            ACTION_EXTERNAL_CALL -> intent.getStringExtra(EXTRA_EXTERNAL_DESTINATION)?.let(::handleExternalCall)
         }
         return START_STICKY
     }
@@ -180,10 +192,62 @@ class SipService : Service() {
         }
         require(port in 1..65535) { "SIP port must be between 1 and 65535" }
         sipAccountStore.save(SipAccount(username, password, domain, port))
+        SipPhoneAccountManager.register(applicationContext)
+        lastRegistrationState = null
         sipEngine.register(username, password, domain, port)
     }
 
     fun makeCall(destination: String) = sipEngine.makeCall(destination)
+
+    private fun handleExternalCall(destination: String) {
+        if (destination.isBlank()) {
+            AimCallConnectionService.failCall("No destination number was supplied")
+            return
+        }
+        externalTelecomCall = true
+        try {
+            if (!sipEngine.isInitialized()) {
+                val saved = sipAccountStore.load()
+                    ?: error("No saved SIP account. Open AimCall and connect your SIP account first.")
+                SipPhoneAccountManager.register(applicationContext)
+                lastRegistrationState = null
+                sipEngine.register(saved.username, saved.password, saved.domain, saved.port)
+            }
+            startCallForeground()
+            when (lastRegistrationState) {
+                RegistrationState.Ok -> sipEngine.makeCall(destination)
+                RegistrationState.Failed, RegistrationState.Cleared ->
+                    error(lastRegistrationMessage.ifBlank { "SIP account registration failed" })
+                else -> pendingExternalDestination = destination
+            }
+        } catch (error: Exception) {
+            pendingExternalDestination = null
+            externalTelecomCall = false
+            stopCallForeground()
+            AimCallConnectionService.failCall(error.message ?: "AimCall could not start the SIP call")
+        }
+    }
+
+    private fun completePendingExternalCall(state: RegistrationState, message: String) {
+        val destination = pendingExternalDestination ?: return
+        when (state) {
+            RegistrationState.Ok -> {
+                pendingExternalDestination = null
+                runCatching { sipEngine.makeCall(destination) }.onFailure { error ->
+                    externalTelecomCall = false
+                    stopCallForeground()
+                    AimCallConnectionService.failCall(error.message ?: "SIP call could not be started")
+                }
+            }
+            RegistrationState.Failed, RegistrationState.Cleared -> {
+                pendingExternalDestination = null
+                externalTelecomCall = false
+                stopCallForeground()
+                AimCallConnectionService.failCall(message.ifBlank { "SIP account registration failed" })
+            }
+            else -> Unit
+        }
+    }
     fun answerCall() {
         if (!::telecomController.isInitialized || !telecomController.answerFromUi()) sipEngine.answerCall()
     }
@@ -207,12 +271,19 @@ class SipService : Service() {
 
     fun unregister() {
         sipEngine.unregister()
+        lastRegistrationState = null
+        pendingExternalDestination = null
+        externalTelecomCall = false
         stopCallForeground()
     }
 
     fun forgetAccount() {
         sipEngine.unregister()
         sipAccountStore.clear()
+        SipPhoneAccountManager.unregister(applicationContext)
+        pendingExternalDestination = null
+        externalTelecomCall = false
+        lastRegistrationState = null
         stopCallForeground()
     }
 
@@ -332,5 +403,8 @@ class SipService : Service() {
         private const val NOTIFICATION_ID = 4102
         private const val ACTION_NOTIFICATION_HANGUP = "com.aimcall.action.NOTIFICATION_HANGUP"
         private const val ACTION_NOTIFICATION_ANSWER = "com.aimcall.action.NOTIFICATION_ANSWER"
+        const val ACTION_EXTERNAL_CALL = "com.aimcall.action.EXTERNAL_CALL"
+        const val ACTION_EXTERNAL_HANGUP = "com.aimcall.action.EXTERNAL_HANGUP"
+        const val EXTRA_EXTERNAL_DESTINATION = "com.aimcall.extra.EXTERNAL_DESTINATION"
     }
 }

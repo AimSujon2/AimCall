@@ -75,3 +75,11 @@ A successful CI build proves compilation, not correct microphone capture, audio 
 ## Current status
 
 Build #82 is a successful **debug** build. It is not yet a final release APK. The next immediate gate is installing that APK on the target phone and validating two-way audio, notification controls, Bluetooth routing, and screen-off behavior before treating the calling path as complete.
+
+
+## Android default-dialer SIP calling account
+
+- Added a managed Telecom `PhoneAccount` supporting `tel` and `sip` URIs, and a `ConnectionService` entry point for outgoing calls selected from another dialer.
+- External outgoing calls are bridged to the existing Linphone engine; Telecom connection state follows SIP dialing, connected, and terminal states. The duplicate Core-Telecom call surface is suppressed for externally initiated calls.
+- The user must enable **AimCall (SIP)** in Android Calling accounts settings. Account-picker availability and presentation depend on the OEM dialer.
+- First implementation requires validation on the target POCO: account visibility/selection, stock Phone app outgoing calls, microphone permission, cancellation, and teardown. This does not replace the default dialer or yet expose incoming SIP calls as system incoming calls.

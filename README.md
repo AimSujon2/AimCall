@@ -32,3 +32,10 @@ Never commit SIP passwords, API keys, signing keys, or other credentials.
 ## SDK licensing
 
 The Liblinphone Android SDK used by this project is documented as GPLv3. Review the GPLv3 obligations or obtain an appropriate commercial license before distributing a production build. See the [official Liblinphone 5.5 API documentation](https://download.linphone.org/releases/docs/liblinphone/5.5/java/index.html).
+
+
+## Use AimCall from Android's default dialer
+
+After saving a SIP account, AimCall registers **AimCall (SIP)** as an Android Telecom calling account. Enable it in Android Settings under **Calling accounts** (the menu name varies by device). Then choose AimCall (SIP) when the default Phone app offers a calling-account selector. The system Phone app and OEM decide whether to show a per-call picker or remember a preferred account.
+
+AimCall does not replace the default dialer. Microphone permission must already be granted and the SIP account must be registered. This first integration handles outgoing calls; incoming SIP calls continue through AimCall's existing call UI. Device validation is required because account visibility and picker behavior vary by OEM.
