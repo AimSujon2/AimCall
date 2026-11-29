@@ -114,6 +114,12 @@ class SipEngine(
         call.terminate()
     }
 
+    fun setMuted(muted: Boolean) {
+        val sipCore = core ?: error("Connect the SIP account first")
+        check(sipCore.inCall()) { "Mute is available during a call" }
+        sipCore.setMicEnabled(!muted)
+    }
+
     fun unregister() {
         val oldCore = core ?: return
         try {
