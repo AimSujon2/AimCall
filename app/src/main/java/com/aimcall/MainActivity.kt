@@ -154,6 +154,26 @@ class MainActivity : ComponentActivity() {
                     audioEndpoints = audioEndpoints,
                     currentAudioEndpointId = currentAudioEndpointId,
                     callHistory = callHistory,
+                    onExportCallHistory = {
+                        if (callHistory.isEmpty()) {
+                            callMessage = "There is no call history to export"
+                        } else {
+                            fun csv(value: String) = "\\"${value.replace("\\"", "\\"\\"")}\\""
+                            val rows = buildList {
+                                add("Direction,Address,Date and time,Duration seconds,Result")
+                                callHistory.forEach { entry ->
+                                    val date = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(entry.timestamp))
+                                    add(listOf(entry.direction, entry.address, date, entry.durationSeconds.toString(), entry.result).joinToString(",") { csv(it) })
+                                }
+                            }
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/csv"
+                                putExtra(Intent.EXTRA_SUBJECT, "AimCall call history")
+                                putExtra(Intent.EXTRA_TEXT, rows.joinToString("\\n"))
+                            }
+                            startActivity(Intent.createChooser(shareIntent, "Export call history"))
+                        }
+                    },
                     onClearCallHistory = {
                         try {
                             checkNotNull(sipService) { "SIP service is starting" }.clearCallHistory()
@@ -302,6 +322,7 @@ private fun AimCallScreen(
     audioEndpoints: List<AudioEndpoint>,
     currentAudioEndpointId: String?,
     callHistory: List<CallHistoryEntry>,
+    onExportCallHistory: () -> Unit,
     onClearCallHistory: () -> Unit,
     onDeleteCallHistoryEntry: (Int) -> Unit,
     onSelectAudioEndpoint: (String) -> Unit,
@@ -637,9 +658,10 @@ private fun AimCallScreen(
                             Text("CALL HISTORY", color = TextSecondary, fontSize = 10.sp, letterSpacing = 1.7.sp, fontWeight = FontWeight.Bold)
                             Text("Recent calls", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("${callHistory.size} / 50", color = TextSecondary, fontSize = 11.sp)
                             if (callHistory.isNotEmpty()) {
+                                TextButtonLabel("EXPORT") { onExportCallHistory() }
                                 TextButtonLabel("CLEAR") { showClearHistoryConfirmation = true }
                             }
                         }
