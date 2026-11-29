@@ -355,6 +355,7 @@ private fun AimCallScreen(
     var pendingDeleteHistoryIndex by remember { mutableStateOf<Int?>(null) }
     var historySearch by remember { mutableStateOf("") }
     var historyFilter by remember { mutableStateOf("ALL") }
+    var historyNewestFirst by remember { mutableStateOf(true) }
 
     LaunchedEffect(callStatus) {
         if (callStatus == Call.State.StreamsRunning.name) {
@@ -701,6 +702,22 @@ private fun AimCallScreen(
                                 )
                             }
                         }
+                        val incomingCount = callHistory.count { it.direction == "INCOMING" }
+                        val outgoingCount = callHistory.count { it.direction == "OUTGOING" }
+                        val missedCount = callHistory.count { it.result == "MISSED" }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("In: $incomingCount   Out: $outgoingCount   Missed: $missedCount", color = TextSecondary, fontSize = 11.sp)
+                            androidx.compose.material3.TextButton(
+                                onClick = { historyNewestFirst = !historyNewestFirst },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text(if (historyNewestFirst) "NEWEST ↓" else "OLDEST ↑", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                         val visibleHistory = callHistory.mapIndexed { originalIndex, item -> originalIndex to item }
                             .filter { (_, item) ->
                                 val address = item.address.removePrefix("sip:").substringBefore("@")
@@ -712,6 +729,10 @@ private fun AimCallScreen(
                                     else -> true
                                 }
                                 matchesSearch && matchesFilter
+                            }
+                            .let { entries ->
+                                if (historyNewestFirst) entries.sortedByDescending { it.second.timestamp }
+                                else entries.sortedBy { it.second.timestamp }
                             }
                         if (visibleHistory.isEmpty()) {
                             Text("No calls match your search or filter.", color = TextSecondary, fontSize = 12.sp)
