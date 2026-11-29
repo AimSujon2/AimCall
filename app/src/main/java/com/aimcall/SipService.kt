@@ -53,12 +53,10 @@ class SipService : Service() {
                         Call.State.IncomingReceived -> {
                             val address = call?.remoteAddress?.asStringUriOnly() ?: "sip:unknown@aimcall.local"
                             telecomController.registerCall("Incoming call", address, true)
-                            startCallForeground()
                         }
                         Call.State.OutgoingInit -> {
                             val address = call?.remoteAddress?.asStringUriOnly() ?: "sip:outgoing@aimcall.local"
                             telecomController.registerCall("Outgoing call", address, false)
-                            startCallForeground()
                         }
                         Call.State.StreamsRunning -> {
                             telecomController.markConnected()
@@ -76,7 +74,8 @@ class SipService : Service() {
         telecomController = TelecomCallController(
             applicationContext,
             onAnswerRequested = { runCatching { sipEngine.answerCall() } },
-            onDisconnectRequested = { runCatching { sipEngine.declineOrHangUp() } }
+            onDisconnectRequested = { runCatching { sipEngine.declineOrHangUp() } },
+            onCallAdded = { startCallForeground() }
         )
     }
 
@@ -123,10 +122,9 @@ class SipService : Service() {
                     NOTIFICATION_ID,
                     notification,
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
-                            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
                     } else {
-                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                        0
                     }
                 )
             } else {
