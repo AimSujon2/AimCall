@@ -329,7 +329,8 @@ private fun AimCallScreen(
     audioEndpoints: List<AudioEndpoint>,
     currentAudioEndpointId: String?,
     callHistory: List<CallHistoryEntry>,
-    onCopyCallAddress: (String) -> Unit,\n    onExportCallHistory: () -> Unit,
+    onCopyCallAddress: (String) -> Unit,
+    onExportCallHistory: () -> Unit,
     onClearCallHistory: () -> Unit,
     onDeleteCallHistoryEntry: (Int) -> Unit,
     onSelectAudioEndpoint: (String) -> Unit,
@@ -747,7 +748,7 @@ private fun AimCallScreen(
                                             Text("CALL", color = if (connected && !activeCall) Accent else TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                         }
                                         androidx.compose.material3.TextButton(
-                                            onClick = { onCopyCallAddress(displayAddress) },
+                                            onClick = { onCopyCallAddress(entry.address) },
                                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 0.dp)
                                         ) {
                                             Text("COPY", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
