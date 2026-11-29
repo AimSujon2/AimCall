@@ -1,60 +1,77 @@
 # AimCall technical review and phased completion plan
 
 Review date: 2026-11-29
+Audited against the current `main` branch after Build #82.
 
-## Confirmed user-device observations
-- SIP registration succeeds against the user's ISP account.
-- Outgoing call setup succeeds.
-- Remote audio is audible on AimCall.
-- The remote party can hear the user on Zoiper, while AimCall initially had a one-way microphone issue.
-- The user suspects audio/call behavior may stop after the display turns off. This must be reproduced and tested; it is not yet confirmed.
+## Implemented in the repository
 
-## Current implementation audit
-- `SipEngine` and its Linphone Core are owned by `MainActivity`, not an Android Service. This is the largest lifecycle weakness for sustained background operation.
-- `MainActivity.onDestroy()` calls `unregister()`. Activity destruction therefore tears down SIP registration and active calls. Screen-off alone does not normally destroy an Activity, but process/lifecycle changes can.
-- The app declares foreground-service permissions but does not declare or implement a foreground service. Those permissions alone do not keep a call alive.
-- No ongoing-call notification exists.
-- No Android Telecom / Core-Telecom integration exists yet.
-- The UI displays raw Linphone enum names, has no explicit human-readable call progress, and uses a non-scrollable vertical layout that can overflow on smaller displays.
-- Credentials are session-only. They are not committed, but reconnect after process death is not implemented.
-- Incoming-call push is not available from the current provider setup based on the user's Zoiper observation; Zoiper push proxy is subscription locked. Do not promise reliable incoming calls after process death.
-- The SIP port 5060 remains an unverified initial default.
+- Linphone SIP engine is owned by `SipService`, not by the Activity.
+- The service is started and bound by the UI, restores the encrypted saved SIP account on startup, and uses `START_STICKY`.
+- SIP credentials are stored using Android Keystore-backed AES-GCM encryption. A Forget Account action clears the saved account.
+- Outgoing and incoming SIP call flows, answer/end, mute/unmute, and DTMF keypad.
+- AndroidX Core-Telecom integration through `CallsManager`, including system call registration and audio endpoint selection.
+- Active-call foreground notification with Answer/End actions for incoming calls and End for ongoing calls.
+- Partial wake lock while the call foreground service is active, released on teardown.
+- Dark, scrollable Compose UI with human-readable call labels and call duration.
+- Call history (up to 50 entries), individual deletion, clear-all, search, direction/missed filters, redial, copy address, CSV sharing, summary counts, and newest/oldest sorting.
+- GitHub Actions debug APK workflow.
 
-## Audio API review
-- Linphone 5.5 CallParams documentation says `setMicEnabled` applies when creating the call; after call creation the live call should be controlled with `Call.setMicrophoneMuted`.
-- The Core exposes `setMicEnabled` for the active call and `configureAudioSession()` for audio-session setup.
-- The current microphone fix uses explicit audio-enabled/mic-enabled CallParams, selects the default input device when available, and explicitly unmutes the live Call. CI compiled this change successfully. It still requires real-device two-way audio verification.
-- Do not assume that a successful compile proves microphone capture, routing, or screen-off behavior.
+## Verified vs. not verified
 
-## Phased completion plan
+### Verified by CI
+- Build #82 completed successfully, including the redial and copy actions and the fix for the preceding Kotlin compilation errors.
+- Earlier successful builds compiled the service, Telecom integration, foreground notification, wake lock, encrypted account store, and call-history functions.
 
-### Phase 1: Stabilize current call path
-- Verify latest audio patch on the user's phone.
-- Add clear call-state labels: Calling, Ringing, Connected, In call, Ended, and useful failure text.
-- Add call duration, mute state, speaker route, and DTMF only after their SDK behavior is verified.
-- Test incoming and outgoing calls, two-way audio, mute/unmute, speaker, Bluetooth, and network changes.
+### Reported by the user
+- SIP registration works with the user's provider.
+- Calls were reported to work correctly after the microphone fix.
 
-### Phase 2: Move SIP Core into a long-lived service
-- Move ownership of Linphone Core out of Activity into a bound/started Android Service.
-- Keep Activity recreation and UI navigation from destroying SIP registration or an active call.
-- During an active call, start a user-visible foreground service with the correct microphone service type and ongoing notification. Start it while the Activity is visible and microphone permission is granted, respecting Android's while-in-use restrictions.
-- Do not misuse the phoneCall foreground-service type: Android requires MANAGE_OWN_CALLS or the default-dialer role and a Telecom ConnectionService for that type.
-- Test screen off/on, app background, Activity recreation, battery saver, and process death on the target phone.
+### Still requires real-device testing
+- Two-way audio on the current Build #82 APK.
+- Screen-off call audio and whether the call remains connected during extended screen-off periods.
+- Incoming and outgoing calls while the app is backgrounded.
+- Speaker, earpiece, wired headset, and Bluetooth route switching across different devices.
+- Answer/end actions from the notification and Android system call surfaces.
+- Activity recreation, battery saver, network handover, and process termination/restart.
+- Correct behavior when Android or the device vendor restricts background execution.
 
-### Phase 3: Android call integration
-- Integrate AndroidX Core-Telecom / ConnectionService for system call surfaces, audio endpoint selection, Bluetooth, and call concurrency.
-- Decide whether default-dialer role is necessary; do not request it unless the feature set genuinely requires it.
+A successful CI build proves compilation, not correct microphone capture, audio routing, or lifecycle behavior on a physical phone.
 
-### Phase 4: Product-quality UI and account management
-- Rebuild the Compose UI with responsive scrolling, clear account state, call controls, call progress, settings, and error surfaces.
-- Add encrypted credential storage only after defining a secure local account model.
-- Add call history and DTMF, then optional recording with explicit user controls and platform/legal limitations.
+## Known limitations and release blockers
 
-### Phase 5: Release readiness
-- Build debug and signed release variants.
-- Verify supported Android versions and device-specific behavior.
-- Review Liblinphone SDK GPLv3 obligations or commercial licensing before distributing the APK.
-- Provide release APK, version, SHA-256, and a test report.
+- Incoming calls after the app process is killed are not guaranteed. Reliable wake-up generally requires provider-supported push integration; the current SIP provider's push capability has not been confirmed.
+- The app has no hold/resume, call waiting, attended transfer, contacts integration, or optional call recording.
+- The SIP server port 5060 is still a configurable initial default, not independently confirmed as the provider's required port.
+- The current workflow produces a debug APK. A signed release build, signing-key handling, versioning, and release verification are still required.
+- The Linphone Android SDK is documented as GPLv3. Review GPLv3 obligations or obtain an appropriate commercial license before distributing the app.
+- CI does not replace real-device testing on the target phone and Android version.
 
-## Current gate
-The microphone configuration change at commit `00d3be232c415f6931a2f49a74ba748ac0da9a18` compiled successfully in GitHub Actions and produced a debug artifact. It has not yet been verified on the user's device. The artifact is a debug build, not a final release.
+## Remaining work, in priority order
+
+### 1. Validate core calling on the target phone
+- Install the latest successful debug APK.
+- Test incoming/outgoing calls, both directions of audio, mute/unmute, and screen-off continuity.
+- Test speaker/earpiece/Bluetooth switching and notification actions.
+- Record exact failures, Android version, and whether battery optimization is enabled.
+
+### 2. Harden service and Telecom lifecycle
+- Verify service behavior after Activity recreation and app backgrounding.
+- Verify Telecom state cleanup on local hang-up, remote hang-up, failed call, and rejected Telecom registration.
+- Review foreground-service promotion failures and ensure the UI reports them rather than silently swallowing them.
+- Verify wake-lock acquisition/release in every call-ending path.
+
+### 3. Complete account and network resilience
+- Add explicit registration retry/backoff and a user-visible reconnect action.
+- Validate UDP/STUN behavior on mobile data and Wi-Fi, including network changes.
+- Confirm provider transport and SIP port requirements.
+
+### 4. Finish product and release readiness
+- Review accessibility, smaller-screen layouts, and error messages.
+- Add tests for call-history persistence, filtering, sorting, deletion, and CSV escaping.
+- Configure a signed release build without committing signing secrets.
+- Check SDK licensing, privacy disclosures, and permissions.
+- Produce a release APK, SHA-256, and a target-device test report.
+
+## Current status
+
+Build #82 is a successful **debug** build. It is not yet a final release APK. The next immediate gate is installing that APK on the target phone and validating two-way audio, notification controls, Bluetooth routing, and screen-off behavior before treating the calling path as complete.
