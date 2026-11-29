@@ -38,6 +38,11 @@ class CallHistoryStore(context: Context) {
     }
 
     @Synchronized
+    fun clear() {
+        preferences.edit().remove(KEY_ENTRIES).apply()
+    }
+
+    @Synchronized
     fun add(entry: CallHistoryEntry) {
         val updated = JSONArray()
         updated.put(
