@@ -657,7 +657,6 @@ private fun AimCallScreen(
                                     val displayAddress = entry.address.removePrefix("sip:").substringBefore("@")
                                     Text(displayAddress.ifBlank { "Unknown caller" }, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                     Text("$directionLabel  •  ${formatHistoryDate(entry.timestamp)}", color = TextSecondary, fontSize = 10.sp)
-                                    Text("Call date and time", color = TextSecondary.copy(alpha = 0.72f), fontSize = 9.sp)
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -784,7 +783,7 @@ private fun AimCallScreen(
 }
 
 private fun formatHistoryDate(timestamp: Long): String =
-    SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date(timestamp))
+    SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(timestamp))
 
 private fun formatCallDuration(totalSeconds: Int): String {
     val hours = totalSeconds / 3600
