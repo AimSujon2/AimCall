@@ -668,16 +668,11 @@ private fun AimCallScreen(
                                         Text(resultLabel, color = if (entry.result == "MISSED" || entry.result == "FAILED") Danger else Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         Text(formatCallDuration(entry.durationSeconds.toInt()), color = TextSecondary, fontSize = 10.sp)
                                     }
-                                    androidx.compose.material3.IconButton(
+                                    androidx.compose.material3.TextButton(
                                         onClick = { pendingDeleteHistoryIndex = index },
-                                        modifier = Modifier.size(34.dp)
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 0.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.DeleteOutline,
-                                            contentDescription = "Delete call record",
-                                            tint = TextSecondary,
-                                            modifier = Modifier.size(17.dp)
-                                        )
+                                        Text("×", color = TextSecondary, fontSize = 22.sp)
                                     }
                                 }
                             }
