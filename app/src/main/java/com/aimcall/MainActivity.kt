@@ -161,6 +161,15 @@ class MainActivity : ComponentActivity() {
                             callMessage = error.message ?: "Could not clear call history"
                         }
                     },
+                    onDeleteCallHistoryEntry = { index ->
+                        try {
+                            val removed = checkNotNull(sipService) { "SIP service is starting" }
+                                .deleteCallHistoryEntry(index)
+                            if (!removed) callMessage = "This call record is no longer available"
+                        } catch (error: Exception) {
+                            callMessage = error.message ?: "Could not delete call record"
+                        }
+                    },
                     onSelectAudioEndpoint = { endpointId ->
                         try {
                             val selected = checkNotNull(sipService) { "SIP service is starting" }
@@ -294,6 +303,7 @@ private fun AimCallScreen(
     currentAudioEndpointId: String?,
     callHistory: List<CallHistoryEntry>,
     onClearCallHistory: () -> Unit,
+    onDeleteCallHistoryEntry: (Int) -> Unit,
     onSelectAudioEndpoint: (String) -> Unit,
     onToggleMute: () -> Unit,
     onCall: (String) -> Unit,
@@ -313,6 +323,7 @@ private fun AimCallScreen(
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var showClearHistoryConfirmation by remember { mutableStateOf(false) }
     var showForgetAccountConfirmation by remember { mutableStateOf(false) }
+    var pendingDeleteHistoryIndex by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(callStatus) {
         if (callStatus == Call.State.StreamsRunning.name) {
@@ -344,6 +355,30 @@ private fun AimCallScreen(
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { showClearHistoryConfirmation = false }) {
+                    Text("Cancel", color = Accent)
+                }
+            },
+            containerColor = SurfaceColor,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary
+        )
+    }
+
+    pendingDeleteHistoryIndex?.let { selectedIndex ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingDeleteHistoryIndex = null },
+            title = { Text("Delete this call?") },
+            text = { Text("This call record will be permanently removed from your recent calls.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        onDeleteCallHistoryEntry(selectedIndex)
+                        pendingDeleteHistoryIndex = null
+                    }
+                ) { Text("Delete", color = Danger) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { pendingDeleteHistoryIndex = null }) {
                     Text("Cancel", color = Accent)
                 }
             },
@@ -623,14 +658,27 @@ private fun AimCallScreen(
                                     Text(displayAddress.ifBlank { "Unknown caller" }, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                     Text("$directionLabel  •  ${formatHistoryDate(entry.timestamp)}", color = TextSecondary, fontSize = 10.sp)
                                 }
-                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    val resultLabel = when (entry.result) {
-                                        "MISSED" -> "Missed"
-                                        "FAILED" -> "Failed"
-                                        else -> if (entry.direction == "INCOMING") "Received" else "Dialed"
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        val resultLabel = when (entry.result) {
+                                            "MISSED" -> "Missed"
+                                            "FAILED" -> "Failed"
+                                            else -> if (entry.direction == "INCOMING") "Received" else "Dialed"
+                                        }
+                                        Text(resultLabel, color = if (entry.result == "MISSED" || entry.result == "FAILED") Danger else Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text(formatCallDuration(entry.durationSeconds.toInt()), color = TextSecondary, fontSize = 10.sp)
                                     }
-                                    Text(resultLabel, color = if (entry.result == "MISSED" || entry.result == "FAILED") Danger else Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    Text(formatCallDuration(entry.durationSeconds.toInt()), color = TextSecondary, fontSize = 10.sp)
+                                    androidx.compose.material3.IconButton(
+                                        onClick = { pendingDeleteHistoryIndex = index },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.DeleteOutline,
+                                            contentDescription = "Delete call record",
+                                            tint = TextSecondary,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
