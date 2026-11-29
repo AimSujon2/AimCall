@@ -36,6 +36,14 @@ class SipService : Service() {
     private var registrationCallback: ((RegistrationState, String) -> Unit)? = null
     private var callCallback: ((Call?, Call.State?, String) -> Unit)? = null
     private var audioEndpointsCallback: ((List<AudioEndpoint>, AudioEndpoint?) -> Unit)? = null
+    private var historyCallback: ((List<CallHistoryEntry>) -> Unit)? = null
+    private lateinit var callHistoryStore: CallHistoryStore
+    private var activeCallDirection = "OUTGOING"
+    private var activeCallAddress = "Unknown"
+    private var activeCallStartedAt = 0L
+    private var activeCallConnectedAt = 0L
+    private var activeCallAnswered = false
+    private var activeCallRecorded = false
     private lateinit var sipEngine: SipEngine
     private var callForeground = false
     private var incomingCall = false
@@ -44,6 +52,7 @@ class SipService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        callHistoryStore = CallHistoryStore(applicationContext)
         sipEngine = SipEngine(
             applicationContext,
             onRegistrationChanged = { state, message ->
@@ -55,20 +64,35 @@ class SipService : Service() {
                     when (state) {
                         Call.State.IncomingReceived -> {
                             incomingCall = true
+                            activeCallDirection = "INCOMING"
+                            activeCallAddress = call?.remoteAddress?.asStringUriOnly() ?: "Unknown"
+                            activeCallStartedAt = System.currentTimeMillis()
+                            activeCallConnectedAt = 0L
+                            activeCallAnswered = false
+                            activeCallRecorded = false
                             val address = call?.remoteAddress?.asStringUriOnly() ?: "sip:unknown@aimcall.local"
                             telecomController.registerCall("Incoming call", address, true)
                         }
                         Call.State.OutgoingInit -> {
                             incomingCall = false
+                            activeCallDirection = "OUTGOING"
+                            activeCallAddress = call?.remoteAddress?.asStringUriOnly() ?: "Unknown"
+                            activeCallStartedAt = System.currentTimeMillis()
+                            activeCallConnectedAt = 0L
+                            activeCallAnswered = false
+                            activeCallRecorded = false
                             val address = call?.remoteAddress?.asStringUriOnly() ?: "sip:outgoing@aimcall.local"
                             telecomController.registerCall("Outgoing call", address, false)
                         }
                         Call.State.StreamsRunning -> {
+                            activeCallAnswered = true
+                            if (activeCallConnectedAt == 0L) activeCallConnectedAt = System.currentTimeMillis()
                             telecomController.markConnected()
                             incomingCall = false
                             if (callForeground) updateCallNotification() else startCallForeground()
                         }
                         Call.State.End, Call.State.Released, Call.State.Error -> {
+                            if (state == Call.State.End || state == Call.State.Error) recordFinishedCall(state)
                             incomingCall = false
                             telecomController.markRemoteEnded()
                             stopCallForeground()
@@ -102,11 +126,31 @@ class SipService : Service() {
     fun setCallbacks(
         onRegistrationChanged: ((RegistrationState, String) -> Unit)?,
         onCallChanged: ((Call?, Call.State?, String) -> Unit)?,
-        onAudioEndpointsChanged: ((List<AudioEndpoint>, AudioEndpoint?) -> Unit)?
+        onAudioEndpointsChanged: ((List<AudioEndpoint>, AudioEndpoint?) -> Unit)?,
+        onHistoryChanged: ((List<CallHistoryEntry>) -> Unit)?
     ) {
         registrationCallback = onRegistrationChanged
         callCallback = onCallChanged
         audioEndpointsCallback = onAudioEndpointsChanged
+        historyCallback = onHistoryChanged
+        onHistoryChanged?.invoke(callHistoryStore.getAll())
+    }
+
+    private fun recordFinishedCall(state: Call.State) {
+        if (activeCallRecorded || activeCallStartedAt == 0L) return
+        activeCallRecorded = true
+        val duration = if (activeCallConnectedAt > 0L) {
+            ((System.currentTimeMillis() - activeCallConnectedAt) / 1000L).coerceAtLeast(0L)
+        } else 0L
+        val result = when {
+            activeCallDirection == "INCOMING" && !activeCallAnswered -> "MISSED"
+            state == Call.State.Error -> "FAILED"
+            else -> "COMPLETED"
+        }
+        callHistoryStore.add(
+            CallHistoryEntry(activeCallDirection, activeCallAddress, activeCallStartedAt, duration, result)
+        )
+        historyCallback?.invoke(callHistoryStore.getAll())
     }
 
     fun register(username: String, password: String, domain: String, port: Int) =
@@ -225,6 +269,7 @@ class SipService : Service() {
         registrationCallback = null
         callCallback = null
         audioEndpointsCallback = null
+        historyCallback = null
         if (::telecomController.isInitialized) telecomController.close()
         if (::sipEngine.isInitialized) sipEngine.unregister()
         super.onDestroy()
