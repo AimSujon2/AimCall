@@ -12,8 +12,8 @@ android {
         applicationId = "com.aimcall"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     buildFeatures { compose = true }
@@ -34,5 +34,9 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+
+    // Pinned stable Linphone SDK. SIP registration/call flow is implemented in later milestones.
+    implementation("org.linphone:linphone-sdk-android:5.5.42")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
