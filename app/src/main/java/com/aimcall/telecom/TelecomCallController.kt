@@ -59,8 +59,10 @@ class TelecomCallController(
                     { },
                     { }
                 ) {
-                    channel.consumeAsFlow().collect { action ->
-                        when (action) {
+                    val callControl = this
+                    scope.launch {
+                        channel.consumeAsFlow().collect { action ->
+                            when (action) {
                             Action.Answer -> {
                                 when (answer(CallAttributesCompat.CALL_TYPE_AUDIO_CALL)) {
                                     is CallControlResult.Success -> onAnswerRequested()
@@ -78,6 +80,7 @@ class TelecomCallController(
                                 disconnect(DisconnectCause(DisconnectCause.REMOTE))
                             }
                         }
+                    }
                     }
                 }
             } catch (_: Exception) {
