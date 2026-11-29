@@ -1,7 +1,11 @@
 package com.aimcall
 
 import android.os.Bundle
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aimcall.sip.SipEngine
 import org.linphone.core.RegistrationState
+import org.linphone.core.Call
 
 private val Ink = Color(0xFF0B1220)
 private val Panel = Color(0xFF151F30)
@@ -39,15 +44,26 @@ private val Muted = Color(0xFF91A0B5)
 
 class MainActivity : ComponentActivity() {
     private lateinit var sipEngine: SipEngine
+    private var callStatus by mutableStateOf("IDLE")
+    private var callMessage by mutableStateOf("No active call")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        sipEngine = SipEngine(applicationContext) { state, message ->
-            runOnUiThread {
-                registrationStatus = state.name
-                registrationMessage = message
+        sipEngine = SipEngine(
+            applicationContext,
+            onRegistrationChanged = { state, message ->
+                runOnUiThread {
+                    registrationStatus = state.name
+                    registrationMessage = message
+                }
+            },
+            onCallChanged = { _, state, message ->
+                runOnUiThread {
+                    callStatus = state?.name ?: "IDLE"
+                    callMessage = message
+                }
             }
-        }
+        )
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 background = Ink, surface = Panel, primary = Mint,
@@ -56,6 +72,29 @@ class MainActivity : ComponentActivity() {
                 SipSetupScreen(
                     status = registrationStatus,
                     message = registrationMessage,
+                    callStatus = callStatus,
+                    callMessage = callMessage,
+                    onCall = { number ->
+                        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
+                        } else {
+                            try { sipEngine.makeCall(number) } catch (error: Exception) {
+                                callStatus = "ERROR"
+                                callMessage = error.message ?: "Call failed"
+                            }
+                        }
+                    },
+                    onAnswer = {
+                        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
+                        } else {
+                            try { sipEngine.answerCall() } catch (error: Exception) {
+                                callStatus = "ERROR"
+                                callMessage = error.message ?: "Could not answer"
+                            }
+                        }
+                    },
+                    onHangUp = { sipEngine.declineOrHangUp() },
                     onRegister = { username, password, domain, port ->
                         registrationStatus = "REGISTERING"
                         registrationMessage = "Contacting SIP server…"
@@ -89,6 +128,11 @@ class MainActivity : ComponentActivity() {
 private fun SipSetupScreen(
     status: String,
     message: String,
+    callStatus: String,
+    callMessage: String,
+    onCall: (String) -> Unit,
+    onAnswer: () -> Unit,
+    onHangUp: () -> Unit,
     onRegister: (String, String, String, Int) -> Unit,
     onDisconnect: () -> Unit
 ) {
@@ -96,6 +140,7 @@ private fun SipSetupScreen(
     var password by remember { mutableStateOf("") }
     var domain by remember { mutableStateOf("103.170.231.10") }
     var portText by remember { mutableStateOf("5060") }
+    var destination by remember { mutableStateOf("") }
 
     Surface(modifier = Modifier.fillMaxSize(), color = Ink) {
         Column(
@@ -154,6 +199,40 @@ private fun SipSetupScreen(
                     Text(status, color = if (status == RegistrationState.Ok.name) Mint else Color.White,
                         fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     Text(message, color = Muted, fontSize = 12.sp)
+                }
+            }
+            Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("CALL CONTROL", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
+                    OutlinedTextField(
+                        value = destination, onValueChange = { destination = it },
+                        label = { Text("Phone number / SIP URI") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(callStatus, color = if (callStatus == Call.State.StreamsRunning.name) Mint else Color.White,
+                        fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(callMessage, color = Muted, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { onCall(destination) },
+                            enabled = destination.isNotBlank() && status == RegistrationState.Ok.name,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = Mint)
+                        ) { Text("Call", color = Ink, fontWeight = FontWeight.Bold) }
+                        Button(
+                            onClick = onAnswer,
+                            enabled = callStatus == Call.State.IncomingReceived.name,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16865F))
+                        ) { Text("Answer", color = Color.White) }
+                        Button(
+                            onClick = onHangUp,
+                            enabled = callStatus != "IDLE" && callStatus != Call.State.End.name && callStatus != Call.State.Released.name,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB8324A))
+                        ) { Text("End", color = Color.White) }
+                    }
                 }
             }
             Spacer(Modifier.weight(1f))
