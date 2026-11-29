@@ -38,6 +38,25 @@ class CallHistoryStore(context: Context) {
     }
 
     @Synchronized
+    fun removeAt(index: Int): Boolean {
+        val entries = getAll()
+        if (index !in entries.indices) return false
+        val updated = JSONArray()
+        entries.filterIndexed { itemIndex, _ -> itemIndex != index }.forEach { entry ->
+            updated.put(
+                JSONObject()
+                    .put("direction", entry.direction)
+                    .put("address", entry.address)
+                    .put("timestamp", entry.timestamp)
+                    .put("durationSeconds", entry.durationSeconds)
+                    .put("result", entry.result)
+            )
+        }
+        preferences.edit().putString(KEY_ENTRIES, updated.toString()).apply()
+        return true
+    }
+
+    @Synchronized
     fun clear() {
         preferences.edit().remove(KEY_ENTRIES).apply()
     }
