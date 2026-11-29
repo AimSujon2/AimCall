@@ -213,6 +213,13 @@ class MainActivity : ComponentActivity() {
                             callMessage = error.message ?: "Could not end the call"
                         }
                     },
+                    onSendDtmf = { digit ->
+                        try {
+                            checkNotNull(sipService) { "SIP service is starting" }.sendDtmf(digit)
+                        } catch (error: Exception) {
+                            callMessage = error.message ?: "Could not send keypad tone"
+                        }
+                    },
                     onRegister = { username, password, domain, port ->
                         registrationStatus = "REGISTERING"
                         registrationMessage = "Connecting securely to your SIP provider…"
@@ -272,6 +279,7 @@ private fun AimCallScreen(
     onCall: (String) -> Unit,
     onAnswer: () -> Unit,
     onHangUp: () -> Unit,
+    onSendDtmf: (Char) -> Unit,
     onRegister: (String, String, String, Int) -> Unit,
     onDisconnect: () -> Unit
 ) {
@@ -488,6 +496,12 @@ private fun AimCallScreen(
                             Spacer(Modifier.width(8.dp))
                             Text(if (isMuted) "Microphone muted • Tap to unmute" else "Microphone on • Tap to mute")
                         }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Text("IN-CALL KEYPAD", color = TextSecondary, fontSize = 10.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold)
+                            DtmfKeypad(onDigit = onSendDtmf)
+                            Text("Use these tones for IVR menus and extensions.", color = TextSecondary, fontSize = 10.sp)
+                        }
                     }
                     if (callMessage.isNotBlank() && callStatus !in listOf(Call.State.StreamsRunning.name, Call.State.OutgoingInit.name, Call.State.OutgoingProgress.name)) {
                         Text(callMessage, color = TextSecondary, fontSize = 11.sp)
@@ -663,3 +677,33 @@ private fun aimTextFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = TextPrimary,
     unfocusedTextColor = TextPrimary
 )
+
+
+@Composable
+private fun DtmfKeypad(onDigit: (Char) -> Unit) {
+    val keys = listOf(
+        listOf("1", "2", "3"),
+        listOf("4", "5", "6"),
+        listOf("7", "8", "9"),
+        listOf("*", "0", "#")
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        keys.forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                row.forEach { key ->
+                    Button(
+                        onClick = { onDigit(key.single()) },
+                        modifier = Modifier.weight(1f).height(54.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SurfaceRaised,
+                            contentColor = TextPrimary
+                        )
+                    ) {
+                        Text(key, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
