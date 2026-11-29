@@ -39,6 +39,7 @@ class SipService : Service() {
     private var audioEndpointsCallback: ((List<AudioEndpoint>, AudioEndpoint?) -> Unit)? = null
     private var historyCallback: ((List<CallHistoryEntry>) -> Unit)? = null
     private lateinit var callHistoryStore: CallHistoryStore
+    private lateinit var sipAccountStore: SecureSipAccountStore
     private var activeCallDirection = "OUTGOING"
     private var activeCallAddress = "Unknown"
     private var activeCallStartedAt = 0L
@@ -59,6 +60,7 @@ class SipService : Service() {
                 setReferenceCounted(false)
             }
         callHistoryStore = CallHistoryStore(applicationContext)
+        sipAccountStore = SecureSipAccountStore(applicationContext)
         sipEngine = SipEngine(
             applicationContext,
             onRegistrationChanged = { state, message ->
@@ -117,6 +119,10 @@ class SipService : Service() {
                 mainHandler.post { audioEndpointsCallback?.invoke(endpoints, current) }
             }
         )
+        // Restore the last account only after the SIP engine and callbacks are ready.
+        sipAccountStore.load()?.let { account ->
+            runCatching { sipEngine.register(account.username, account.password, account.domain, account.port) }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -159,8 +165,14 @@ class SipService : Service() {
         historyCallback?.invoke(callHistoryStore.getAll())
     }
 
-    fun register(username: String, password: String, domain: String, port: Int) =
+    fun register(username: String, password: String, domain: String, port: Int) {
+        require(username.isNotBlank() && password.isNotBlank() && domain.isNotBlank()) {
+            "SIP username, password and server are required"
+        }
+        require(port in 1..65535) { "SIP port must be between 1 and 65535" }
+        sipAccountStore.save(SipAccount(username, password, domain, port))
         sipEngine.register(username, password, domain, port)
+    }
 
     fun makeCall(destination: String) = sipEngine.makeCall(destination)
     fun answerCall() {
