@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread {
                     callStatus = state?.name ?: "IDLE"
                     callMessage = message
+                    if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) isMuted = false
                 }
             }
         )
