@@ -62,6 +62,9 @@ import com.aimcall.telecom.AudioEndpoint
 import androidx.core.telecom.CallEndpointCompat
 import org.linphone.core.Call
 import org.linphone.core.RegistrationState
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val Background = Color(0xFF080F1B)
 private val SurfaceColor = Color(0xFF111D2D)
@@ -82,6 +85,7 @@ class MainActivity : ComponentActivity() {
     private var currentAudioEndpointId by mutableStateOf<String?>(null)
     private var registrationStatus by mutableStateOf("NOT CONNECTED")
     private var registrationMessage by mutableStateOf("Add your SIP account to get started")
+    private var callHistory by mutableStateOf<List<CallHistoryEntry>>(emptyList())
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -109,6 +113,9 @@ class MainActivity : ComponentActivity() {
                         audioEndpoints = endpoints
                         currentAudioEndpointId = current?.id
                     }
+                },
+                onHistoryChanged = { entries ->
+                    runOnUiThread { callHistory = entries }
                 }
             )
         }
@@ -146,6 +153,7 @@ class MainActivity : ComponentActivity() {
                     isMuted = isMuted,
                     audioEndpoints = audioEndpoints,
                     currentAudioEndpointId = currentAudioEndpointId,
+                    callHistory = callHistory,
                     onSelectAudioEndpoint = { endpointId ->
                         try {
                             val selected = checkNotNull(sipService) { "SIP service is starting" }
@@ -236,7 +244,7 @@ class MainActivity : ComponentActivity() {
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     override fun onDestroy() {
-        sipService?.setCallbacks(null, null, null)
+        sipService?.setCallbacks(null, null, null, null)
         if (serviceBound) {
             unbindService(serviceConnection)
             serviceBound = false
@@ -258,6 +266,7 @@ private fun AimCallScreen(
     isMuted: Boolean,
     audioEndpoints: List<AudioEndpoint>,
     currentAudioEndpointId: String?,
+    callHistory: List<CallHistoryEntry>,
     onSelectAudioEndpoint: (String) -> Unit,
     onToggleMute: () -> Unit,
     onCall: (String) -> Unit,
@@ -494,6 +503,54 @@ private fun AimCallScreen(
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("CALL HISTORY", color = TextSecondary, fontSize = 10.sp, letterSpacing = 1.7.sp, fontWeight = FontWeight.Bold)
+                            Text("Recent calls", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text("${callHistory.size} / 50", color = TextSecondary, fontSize = 11.sp)
+                    }
+                    if (callHistory.isEmpty()) {
+                        Text("Your recent calls will appear here.", color = TextSecondary, fontSize = 12.sp)
+                    } else {
+                        callHistory.take(10).forEachIndexed { index, entry ->
+                            if (index > 0) androidx.compose.material3.HorizontalDivider(color = Color(0xFF26364B))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    val directionLabel = if (entry.direction == "INCOMING") "Incoming" else "Outgoing"
+                                    val displayAddress = entry.address.removePrefix("sip:").substringBefore("@")
+                                    Text(displayAddress.ifBlank { "Unknown caller" }, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("$directionLabel  •  ${formatHistoryDate(entry.timestamp)}", color = TextSecondary, fontSize = 10.sp)
+                                }
+                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    val resultLabel = when (entry.result) {
+                                        "MISSED" -> "Missed"
+                                        "FAILED" -> "Failed"
+                                        else -> if (entry.direction == "INCOMING") "Received" else "Dialed"
+                                    }
+                                    Text(resultLabel, color = if (entry.result == "MISSED" || entry.result == "FAILED") Danger else Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text(formatCallDuration(entry.durationSeconds.toInt()), color = TextSecondary, fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = SurfaceColor)
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -574,6 +631,9 @@ private fun AimCallScreen(
         }
     }
 }
+
+private fun formatHistoryDate(timestamp: Long): String =
+    SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date(timestamp))
 
 private fun formatCallDuration(totalSeconds: Int): String {
     val hours = totalSeconds / 3600
