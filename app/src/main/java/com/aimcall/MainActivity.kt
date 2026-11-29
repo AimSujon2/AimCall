@@ -3,7 +3,6 @@ package com.aimcall
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -58,10 +57,10 @@ class MainActivity : ComponentActivity() {
                     status = registrationStatus,
                     message = registrationMessage,
                     onRegister = { username, password, domain, port ->
+                        registrationStatus = "REGISTERING"
+                        registrationMessage = "Contacting SIP server…"
                         try {
                             sipEngine.register(username, password, domain, port)
-                            registrationStatus = "REGISTERING"
-                            registrationMessage = "Contacting SIP server…"
                         } catch (error: Exception) {
                             registrationStatus = "ERROR"
                             registrationMessage = error.message ?: "Could not start SIP registration"
