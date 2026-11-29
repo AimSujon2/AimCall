@@ -36,6 +36,7 @@ class SipService : Service() {
     private var callCallback: ((Call?, Call.State?, String) -> Unit)? = null
     private lateinit var sipEngine: SipEngine
     private var callForeground = false
+    private var incomingCall = false
     private lateinit var telecomController: TelecomCallController
 
     override fun onCreate() {
@@ -51,18 +52,22 @@ class SipService : Service() {
                     callCallback?.invoke(call, state, message)
                     when (state) {
                         Call.State.IncomingReceived -> {
+                            incomingCall = true
                             val address = call?.remoteAddress?.asStringUriOnly() ?: "sip:unknown@aimcall.local"
                             telecomController.registerCall("Incoming call", address, true)
                         }
                         Call.State.OutgoingInit -> {
+                            incomingCall = false
                             val address = call?.remoteAddress?.asStringUriOnly() ?: "sip:outgoing@aimcall.local"
                             telecomController.registerCall("Outgoing call", address, false)
                         }
                         Call.State.StreamsRunning -> {
                             telecomController.markConnected()
-                            startCallForeground()
+                            incomingCall = false
+                            if (callForeground) updateCallNotification() else startCallForeground()
                         }
                         Call.State.End, Call.State.Released, Call.State.Error -> {
+                            incomingCall = false
                             telecomController.markRemoteEnded()
                             stopCallForeground()
                         }
@@ -80,8 +85,9 @@ class SipService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_NOTIFICATION_HANGUP) {
-            declineOrHangUp()
+        when (intent?.action) {
+            ACTION_NOTIFICATION_ANSWER -> answerCall()
+            ACTION_NOTIFICATION_HANGUP -> declineOrHangUp()
         }
         return START_STICKY
     }
@@ -139,6 +145,11 @@ class SipService : Service() {
         }
     }
 
+    private fun updateCallNotification() {
+        if (!callForeground) return
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildCallNotification())
+    }
+
     private fun stopCallForeground() {
         if (!callForeground) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -166,16 +177,28 @@ class SipService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val caller = Person.Builder().setName("AimCall").build()
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_action_call)
             .setContentTitle("AimCall")
-            .setContentText("Call active")
+            .setContentText(if (incomingCall) "Incoming call" else "Call active")
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setOngoing(true)
             .setContentIntent(openApp)
-            .setStyle(NotificationCompat.CallStyle.forOngoingCall(caller, hangUpIntent))
-            .build()
+
+        if (incomingCall) {
+            val answerIntent = PendingIntent.getService(
+                this,
+                2,
+                Intent(this, SipService::class.java).setAction(ACTION_NOTIFICATION_ANSWER),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.setOngoing(true)
+                .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, hangUpIntent, answerIntent))
+        } else {
+            builder.setOngoing(true)
+                .setStyle(NotificationCompat.CallStyle.forOngoingCall(caller, hangUpIntent))
+        }
+        return builder.build()
     }
 
     private fun createNotificationChannel() {
@@ -201,5 +224,6 @@ class SipService : Service() {
         private const val CHANNEL_ID = "aimcall_active_call"
         private const val NOTIFICATION_ID = 4102
         private const val ACTION_NOTIFICATION_HANGUP = "com.aimcall.action.NOTIFICATION_HANGUP"
+        private const val ACTION_NOTIFICATION_ANSWER = "com.aimcall.action.NOTIFICATION_ANSWER"
     }
 }
