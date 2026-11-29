@@ -248,6 +248,18 @@ class MainActivity : ComponentActivity() {
                         } catch (error: Exception) {
                             registrationMessage = error.message ?: "Could not disconnect SIP account"
                         }
+                    },
+                    onForgetAccount = {
+                        try {
+                            checkNotNull(sipService) { "SIP service is starting" }.forgetAccount()
+                            registrationStatus = "DISCONNECTED"
+                            registrationMessage = "Saved SIP account removed from this device"
+                            callStatus = "IDLE"
+                            callMessage = "Ready when you are"
+                            isMuted = false
+                        } catch (error: Exception) {
+                            registrationMessage = error.message ?: "Could not remove saved SIP account"
+                        }
                     }
                 )
             }
@@ -289,7 +301,8 @@ private fun AimCallScreen(
     onHangUp: () -> Unit,
     onSendDtmf: (Char) -> Unit,
     onRegister: (String, String, String, Int) -> Unit,
-    onDisconnect: () -> Unit
+    onDisconnect: () -> Unit,
+    onForgetAccount: () -> Unit
 ) {
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -299,6 +312,7 @@ private fun AimCallScreen(
     var showAccountFields by remember { mutableStateOf(true) }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var showClearHistoryConfirmation by remember { mutableStateOf(false) }
+    var showForgetAccountConfirmation by remember { mutableStateOf(false) }
 
     LaunchedEffect(callStatus) {
         if (callStatus == Call.State.StreamsRunning.name) {
@@ -330,6 +344,35 @@ private fun AimCallScreen(
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { showClearHistoryConfirmation = false }) {
+                    Text("Cancel", color = Accent)
+                }
+            },
+            containerColor = SurfaceColor,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary
+        )
+    }
+
+    if (showForgetAccountConfirmation) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showForgetAccountConfirmation = false },
+            title = { Text("Forget SIP account?") },
+            text = { Text("This will disconnect AimCall and permanently remove the encrypted SIP username, password and server details saved on this device.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        onForgetAccount()
+                        username = ""
+                        password = ""
+                        server = "103.170.231.10"
+                        portText = "5060"
+                        showAccountFields = true
+                        showForgetAccountConfirmation = false
+                    }
+                ) { Text("Forget account", color = Danger) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showForgetAccountConfirmation = false }) {
                     Text("Cancel", color = Accent)
                 }
             },
@@ -664,6 +707,18 @@ private fun AimCallScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = SurfaceRaised, contentColor = TextPrimary)
                             ) { Text("Disconnect") }
                         }
+                        Button(
+                            onClick = { showForgetAccountConfirmation = true },
+                            enabled = registrationStatus != "REGISTERING" && !activeCall,
+                            modifier = Modifier.fillMaxWidth().height(44.dp),
+                            shape = RoundedCornerShape(13.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF3A202B),
+                                contentColor = Danger,
+                                disabledContainerColor = SurfaceRaised,
+                                disabledContentColor = TextSecondary
+                            )
+                        ) { Text("Forget saved SIP account", fontWeight = FontWeight.SemiBold) }
                     }
                 }
             }
@@ -676,7 +731,7 @@ private fun AimCallScreen(
                 Column(modifier = Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("CURRENT NETWORK PROFILE", color = TextSecondary, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
                     Text("UDP  •  60-second registration  •  STUN enabled", color = TextPrimary, fontSize = 12.sp)
-                    Text("Credentials stay in memory for this session. The configured SIP port has not yet been confirmed by the provider.", color = TextSecondary, fontSize = 10.sp)
+                    Text("SIP credentials are encrypted with Android Keystore and saved on this device. The configured SIP port has not yet been confirmed by the provider.", color = TextSecondary, fontSize = 10.sp)
                 }
             }
             Text("AimCall • Built for clear, reliable SIP conversations", color = TextSecondary, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp))
