@@ -64,20 +64,20 @@ class TelecomCallController(
                         channel.consumeAsFlow().collect { action ->
                             when (action) {
                             Action.Answer -> {
-                                when (answer(CallAttributesCompat.CALL_TYPE_AUDIO_CALL)) {
+                                when (callControl.answer(CallAttributesCompat.CALL_TYPE_AUDIO_CALL)) {
                                     is CallControlResult.Success -> onAnswerRequested()
                                     is CallControlResult.Error -> Unit
                                 }
                             }
                             Action.Disconnect -> {
-                                disconnect(DisconnectCause(DisconnectCause.LOCAL))
+                                callControl.disconnect(DisconnectCause(DisconnectCause.LOCAL))
                                 onDisconnectRequested()
                             }
                             Action.Activate -> {
-                                setActive()
+                                callControl.setActive()
                             }
                             Action.RemoteEnded -> {
-                                disconnect(DisconnectCause(DisconnectCause.REMOTE))
+                                callControl.disconnect(DisconnectCause(DisconnectCause.REMOTE))
                             }
                         }
                     }
