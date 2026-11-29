@@ -35,6 +35,8 @@ class SipService : Service() {
     private val binder = LocalBinder()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var registrationCallback: ((RegistrationState, String) -> Unit)? = null
+    private var lastRegistrationState: RegistrationState? = null
+    private var lastRegistrationMessage: String = "Restoring saved SIP account…"
     private var callCallback: ((Call?, Call.State?, String) -> Unit)? = null
     private var audioEndpointsCallback: ((List<AudioEndpoint>, AudioEndpoint?) -> Unit)? = null
     private var historyCallback: ((List<CallHistoryEntry>) -> Unit)? = null
@@ -64,7 +66,11 @@ class SipService : Service() {
         sipEngine = SipEngine(
             applicationContext,
             onRegistrationChanged = { state, message ->
-                mainHandler.post { registrationCallback?.invoke(state, message) }
+                mainHandler.post {
+                    lastRegistrationState = state
+                    lastRegistrationMessage = message
+                    registrationCallback?.invoke(state, message)
+                }
             },
             onCallChanged = { call, state, message ->
                 mainHandler.post {
@@ -145,6 +151,9 @@ class SipService : Service() {
         callCallback = onCallChanged
         audioEndpointsCallback = onAudioEndpointsChanged
         historyCallback = onHistoryChanged
+        lastRegistrationState?.let { state ->
+            onRegistrationChanged?.invoke(state, lastRegistrationMessage)
+        }
         onHistoryChanged?.invoke(callHistoryStore.getAll())
     }
 
