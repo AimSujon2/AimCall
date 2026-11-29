@@ -135,7 +135,7 @@ private fun SipSetupScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = { portText.toIntOrNull()?.let { onRegister(username.trim(), password, domain.trim(), it) } },
-                            enabled = username.isNotBlank() && password.isNotBlank() && domain.isNotBlank() && portText.toIntOrNull() in 1..65535,
+                            enabled = username.isNotBlank() && password.isNotBlank() && domain.isNotBlank() && (portText.toIntOrNull()?.let { it in 1..65535 } == true),
                             modifier = Modifier.weight(1f).height(52.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Mint),
                             shape = RoundedCornerShape(14.dp)
