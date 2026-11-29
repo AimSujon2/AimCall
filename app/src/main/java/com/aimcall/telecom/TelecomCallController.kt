@@ -90,13 +90,11 @@ class TelecomCallController(
         }
     }
 
-    fun answerFromUi() {
-        actions?.trySend(Action.Answer)
-    }
+    fun answerFromUi(): Boolean =
+        actions?.trySend(Action.Answer)?.isSuccess == true
 
-    fun disconnectFromUi() {
-        actions?.trySend(Action.Disconnect)
-    }
+    fun disconnectFromUi(): Boolean =
+        actions?.trySend(Action.Disconnect)?.isSuccess == true
 
     fun markConnected() {
         actions?.trySend(Action.Activate)
