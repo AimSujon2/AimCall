@@ -4,6 +4,7 @@ import android.content.Context
 import org.linphone.core.Account
 import org.linphone.core.Core
 import org.linphone.core.CoreListenerStub
+import org.linphone.core.Call
 import org.linphone.core.Factory
 import org.linphone.core.RegistrationState
 import org.linphone.core.TransportType
@@ -14,12 +15,14 @@ import org.linphone.core.TransportType
  */
 class SipEngine(
     context: Context,
-    private val onRegistrationChanged: (RegistrationState, String) -> Unit
+    private val onRegistrationChanged: (RegistrationState, String) -> Unit,
+    private val onCallChanged: (Call?, Call.State?, String) -> Unit
 ) {
     private val appContext = context.applicationContext
     private val factory = Factory.instance()
     private var core: Core? = null
     private var account: Account? = null
+    private var activeCall: Call? = null
 
     private val listener = object : CoreListenerStub() {
         override fun onAccountRegistrationStateChanged(
@@ -29,6 +32,16 @@ class SipEngine(
             message: String
         ) {
             onRegistrationChanged(state, message)
+        }
+
+        override fun onCallStateChanged(
+            core: Core,
+            call: Call,
+            state: Call.State,
+            message: String
+        ) {
+            activeCall = if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) null else call
+            onCallChanged(activeCall, state, message)
         }
     }
 
@@ -70,6 +83,32 @@ class SipEngine(
         }
     }
 
+    fun makeCall(destination: String) {
+        val sipCore = core ?: error("Connect the SIP account first")
+        require(destination.isNotBlank()) { "Enter a phone number or SIP address" }
+        check(account != null) { "SIP account is not ready" }
+        val target = if (destination.startsWith("sip:", ignoreCase = true)) {
+            destination
+        } else {
+            val domain = account?.params?.identityAddress?.domain
+                ?: error("SIP account domain is unavailable")
+            "sip:${destination.trim()}@$domain"
+        }
+        val address = factory.createAddress(target) ?: error("Invalid destination")
+        val call = sipCore.inviteAddress(address) ?: error("Could not start the call")
+        activeCall = call
+    }
+
+    fun answerCall() {
+        val call = activeCall ?: core?.currentCall ?: error("No incoming call")
+        check(call.accept() == 0) { "Could not answer the call" }
+    }
+
+    fun declineOrHangUp() {
+        val call = activeCall ?: core?.currentCall ?: return
+        call.terminate()
+    }
+
     fun unregister() {
         val oldCore = core ?: return
         try {
@@ -78,6 +117,7 @@ class SipEngine(
             oldCore.stop()
         } finally {
             account = null
+            activeCall = null
             core = null
         }
     }
