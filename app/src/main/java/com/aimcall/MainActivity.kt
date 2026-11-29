@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var sipEngine: SipEngine
     private var callStatus by mutableStateOf("IDLE")
     private var callMessage by mutableStateOf("No active call")
+    private var isMuted by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,6 +75,16 @@ class MainActivity : ComponentActivity() {
                     message = registrationMessage,
                     callStatus = callStatus,
                     callMessage = callMessage,
+                    isMuted = isMuted,
+                    onToggleMute = {
+                        try {
+                            isMuted = !isMuted
+                            sipEngine.setMuted(isMuted)
+                        } catch (error: Exception) {
+                            isMuted = false
+                            callMessage = error.message ?: "Mute unavailable"
+                        }
+                    },
                     onCall = { number ->
                         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
@@ -130,6 +141,8 @@ private fun SipSetupScreen(
     message: String,
     callStatus: String,
     callMessage: String,
+    isMuted: Boolean,
+    onToggleMute: () -> Unit,
     onCall: (String) -> Unit,
     onAnswer: () -> Unit,
     onHangUp: () -> Unit,
@@ -226,6 +239,12 @@ private fun SipSetupScreen(
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16865F))
                         ) { Text("Answer", color = Color.White) }
+                        Button(
+                            onClick = onToggleMute,
+                            enabled = callStatus == Call.State.StreamsRunning.name,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF29364A))
+                        ) { Text(if (isMuted) "Unmute" else "Mute", color = Color.White) }
                         Button(
                             onClick = onHangUp,
                             enabled = callStatus != "IDLE" && callStatus != Call.State.End.name && callStatus != Call.State.Released.name,
