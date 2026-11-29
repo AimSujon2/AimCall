@@ -4,9 +4,10 @@ import android.os.Bundle
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,12 +16,28 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.PhoneInTalk
+import androidx.compose.material.icons.filled.SettingsVoice
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -31,22 +48,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aimcall.sip.SipEngine
-import org.linphone.core.RegistrationState
 import org.linphone.core.Call
+import org.linphone.core.RegistrationState
 
-private val Ink = Color(0xFF0B1220)
-private val Panel = Color(0xFF151F30)
-private val Mint = Color(0xFF20D6B5)
-private val Muted = Color(0xFF91A0B5)
+private val Background = Color(0xFF080F1B)
+private val SurfaceColor = Color(0xFF111D2D)
+private val SurfaceRaised = Color(0xFF17263A)
+private val Accent = Color(0xFF48E0C0)
+private val TextPrimary = Color(0xFFF4F7FB)
+private val TextSecondary = Color(0xFF91A2B8)
+private val Danger = Color(0xFFFF647C)
+private val Warning = Color(0xFFFFC66D)
 
 class MainActivity : ComponentActivity() {
     private lateinit var sipEngine: SipEngine
     private var callStatus by mutableStateOf("IDLE")
-    private var callMessage by mutableStateOf("No active call")
+    private var callMessage by mutableStateOf("Ready when you are")
     private var isMuted by mutableStateOf(false)
+    private var registrationStatus by mutableStateOf("NOT CONNECTED")
+    private var registrationMessage by mutableStateOf("Add your SIP account to get started")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,84 +86,119 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread {
                     callStatus = state?.name ?: "IDLE"
                     callMessage = message
-                    if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) isMuted = false
+                    if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) {
+                        isMuted = false
+                    }
                 }
             }
         )
+
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(
-                background = Ink, surface = Panel, primary = Mint,
-                onBackground = Color.White, onSurface = Color.White
-            )) {
-                SipSetupScreen(
-                    status = registrationStatus,
-                    message = registrationMessage,
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    background = Background,
+                    surface = SurfaceColor,
+                    primary = Accent,
+                    onBackground = TextPrimary,
+                    onSurface = TextPrimary
+                )
+            ) {
+                AimCallScreen(
+                    registrationStatus = registrationStatus,
+                    registrationMessage = registrationMessage,
                     callStatus = callStatus,
                     callMessage = callMessage,
                     isMuted = isMuted,
                     onToggleMute = {
                         try {
-                            isMuted = !isMuted
-                            sipEngine.setMuted(isMuted)
+                            val next = !isMuted
+                            sipEngine.setMuted(next)
+                            isMuted = next
                         } catch (error: Exception) {
-                            isMuted = false
-                            callMessage = error.message ?: "Mute unavailable"
+                            callMessage = error.message ?: "Could not change microphone state"
                         }
                     },
-                    onCall = { number ->
-                        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
+                    onCall = { destination ->
+                        if (!hasMicrophonePermission()) {
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.RECORD_AUDIO),
+                                REQUEST_MICROPHONE
+                            )
                         } else {
-                            try { sipEngine.makeCall(number) } catch (error: Exception) {
+                            try {
+                                sipEngine.makeCall(destination)
+                                callStatus = Call.State.OutgoingInit.name
+                                callMessage = "Starting your call…"
+                            } catch (error: Exception) {
                                 callStatus = "ERROR"
-                                callMessage = error.message ?: "Call failed"
+                                callMessage = error.message ?: "Call could not be started"
                             }
                         }
                     },
                     onAnswer = {
-                        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
+                        if (!hasMicrophonePermission()) {
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.RECORD_AUDIO),
+                                REQUEST_MICROPHONE
+                            )
                         } else {
-                            try { sipEngine.answerCall() } catch (error: Exception) {
+                            try {
+                                sipEngine.answerCall()
+                            } catch (error: Exception) {
                                 callStatus = "ERROR"
-                                callMessage = error.message ?: "Could not answer"
+                                callMessage = error.message ?: "Could not answer the call"
                             }
                         }
                     },
-                    onHangUp = { sipEngine.declineOrHangUp() },
+                    onHangUp = {
+                        try {
+                            sipEngine.declineOrHangUp()
+                        } catch (error: Exception) {
+                            callMessage = error.message ?: "Could not end the call"
+                        }
+                    },
                     onRegister = { username, password, domain, port ->
                         registrationStatus = "REGISTERING"
-                        registrationMessage = "Contacting SIP server…"
+                        registrationMessage = "Connecting securely to your SIP provider…"
                         try {
                             sipEngine.register(username, password, domain, port)
                         } catch (error: Exception) {
                             registrationStatus = "ERROR"
-                            registrationMessage = error.message ?: "Could not start SIP registration"
+                            registrationMessage = error.message ?: "SIP connection failed"
                         }
                     },
                     onDisconnect = {
                         sipEngine.unregister()
                         registrationStatus = "DISCONNECTED"
                         registrationMessage = "SIP account disconnected"
+                        callStatus = "IDLE"
+                        callMessage = "Ready when you are"
+                        isMuted = false
                     }
                 )
             }
         }
     }
 
-    private var registrationStatus by mutableStateOf("NOT CONNECTED")
-    private var registrationMessage by mutableStateOf("Enter your ISP SIP account to connect")
+    private fun hasMicrophonePermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     override fun onDestroy() {
         if (::sipEngine.isInitialized) sipEngine.unregister()
         super.onDestroy()
     }
+
+    companion object {
+        private const val REQUEST_MICROPHONE = 1001
+    }
 }
 
 @Composable
-private fun SipSetupScreen(
-    status: String,
-    message: String,
+private fun AimCallScreen(
+    registrationStatus: String,
+    registrationMessage: String,
     callStatus: String,
     callMessage: String,
     isMuted: Boolean,
@@ -152,118 +211,273 @@ private fun SipSetupScreen(
 ) {
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var domain by remember { mutableStateOf("103.170.231.10") }
+    var server by remember { mutableStateOf("103.170.231.10") }
     var portText by remember { mutableStateOf("5060") }
     var destination by remember { mutableStateOf("") }
+    var showAccountFields by remember { mutableStateOf(true) }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = Ink) {
+    val connected = registrationStatus == RegistrationState.Ok.name
+    val activeCall = callStatus !in listOf(
+        "IDLE", Call.State.End.name, Call.State.Released.name, Call.State.Error.name
+    )
+    val callLabel = when (callStatus) {
+        Call.State.OutgoingInit.name, Call.State.OutgoingProgress.name -> "Calling…"
+        Call.State.OutgoingRinging.name -> "Ringing"
+        Call.State.Connected.name -> "Connected"
+        Call.State.StreamsRunning.name -> "In call"
+        Call.State.IncomingReceived.name -> "Incoming call"
+        Call.State.End.name, Call.State.Released.name -> "Call ended"
+        Call.State.Error.name, "ERROR" -> "Call failed"
+        else -> "Ready to call"
+    }
+    val callTint = when (callStatus) {
+        Call.State.StreamsRunning.name, Call.State.Connected.name -> Accent
+        Call.State.IncomingReceived.name -> Warning
+        Call.State.Error.name, "ERROR" -> Danger
+        else -> TextSecondary
+    }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = Background) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 30.dp),
-            horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text("AimCall", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Text("SIP CALLING • PRIVATE & SIMPLE", fontSize = 10.sp, color = Mint, letterSpacing = 1.8.sp)
-            Spacer(Modifier.height(8.dp))
-            Surface(color = Panel, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("SIP account", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                    OutlinedTextField(
-                        value = username, onValueChange = { username = it },
-                        label = { Text("SIP username") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = password, onValueChange = { password = it },
-                        label = { Text("SIP password") }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = domain, onValueChange = { domain = it },
-                        label = { Text("SIP server / domain") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = portText, onValueChange = { portText = it.filter(Char::isDigit).take(5) },
-                        label = { Text("SIP port (initial test: 5060)") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = { portText.toIntOrNull()?.let { onRegister(username.trim(), password, domain.trim(), it) } },
-                            enabled = username.isNotBlank() && password.isNotBlank() && domain.isNotBlank() && (portText.toIntOrNull()?.let { it in 1..65535 } == true),
-                            modifier = Modifier.weight(1f).height(52.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Mint),
-                            shape = RoundedCornerShape(14.dp)
-                        ) { Text("Connect", color = Ink, fontWeight = FontWeight.Bold) }
-                        Button(
-                            onClick = onDisconnect,
-                            modifier = Modifier.height(52.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF29364A)),
-                            shape = RoundedCornerShape(14.dp)
-                        ) { Text("Disconnect", color = Color.White) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("AimCall", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
+                    Text("YOUR SIP CALLING SPACE", fontSize = 10.sp, letterSpacing = 2.sp, color = Accent, fontWeight = FontWeight.Bold)
+                }
+                Surface(color = if (connected) Color(0xFF123A36) else SurfaceRaised, shape = CircleShape) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(7.dp),
+                            color = if (connected) Accent else TextSecondary,
+                            shape = CircleShape
+                        ) {}
+                        Spacer(Modifier.width(7.dp))
+                        Text(if (connected) "ONLINE" else "OFFLINE", fontSize = 10.sp, color = if (connected) Accent else TextSecondary, fontWeight = FontWeight.Bold)
                     }
                 }
             }
-            Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("CONNECTION STATUS", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
-                    Text(status, color = if (status == RegistrationState.Ok.name) Mint else Color.White,
-                        fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    Text(message, color = Muted, fontSize = 12.sp)
-                }
-            }
-            Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("CALL CONTROL", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
-                    OutlinedTextField(
-                        value = destination, onValueChange = { destination = it },
-                        label = { Text("Phone number / SIP URI") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier.fillMaxWidth()
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = SurfaceColor)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("CALL", color = TextSecondary, fontSize = 10.sp, letterSpacing = 1.8.sp, fontWeight = FontWeight.Bold)
+                            Text(callLabel, color = callTint, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Surface(color = SurfaceRaised, shape = CircleShape, modifier = Modifier.size(54.dp)) {
+                            Icon(
+                                imageVector = if (activeCall) Icons.Default.PhoneInTalk else Icons.Default.Call,
+                                contentDescription = null,
+                                tint = callTint,
+                                modifier = Modifier.padding(15.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        when (callStatus) {
+                            Call.State.OutgoingInit.name, Call.State.OutgoingProgress.name -> "Your call is being sent to the network."
+                            Call.State.OutgoingRinging.name -> "The other phone is ringing. Waiting for an answer."
+                            Call.State.Connected.name, Call.State.StreamsRunning.name -> "The call is connected. You can speak now."
+                            Call.State.IncomingReceived.name -> "Someone is calling your SIP account."
+                            Call.State.Error.name, "ERROR" -> callMessage.ifBlank { "Please check the connection and try again." }
+                            else -> "Enter a phone number below to start a call."
+                        },
+                        color = TextSecondary,
+                        fontSize = 13.sp
                     )
-                    Text(callStatus, color = if (callStatus == Call.State.StreamsRunning.name) Mint else Color.White,
-                        fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text(callMessage, color = Muted, fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (callStatus == Call.State.OutgoingInit.name || callStatus == Call.State.OutgoingProgress.name) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp)
+                            Text("Connecting call…", color = Accent, fontSize = 12.sp)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = destination,
+                        onValueChange = { destination = it },
+                        label = { Text("Phone number or SIP URI") },
+                        placeholder = { Text("Enter destination") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = aimTextFieldColors()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
-                            onClick = { onCall(destination) },
-                            enabled = destination.isNotBlank() && status == RegistrationState.Ok.name,
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = Mint)
-                        ) { Text("Call", color = Ink, fontWeight = FontWeight.Bold) }
-                        Button(
-                            onClick = onAnswer,
-                            enabled = callStatus == Call.State.IncomingReceived.name,
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16865F))
-                        ) { Text("Answer", color = Color.White) }
-                        Button(
-                            onClick = onToggleMute,
-                            enabled = callStatus == Call.State.StreamsRunning.name,
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF29364A))
-                        ) { Text(if (isMuted) "Unmute" else "Mute", color = Color.White) }
+                            onClick = { onCall(destination.trim()) },
+                            enabled = connected && destination.isNotBlank() && !activeCall,
+                            modifier = Modifier.weight(1f).height(50.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Background)
+                        ) {
+                            Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text("Call", fontWeight = FontWeight.Bold)
+                        }
+                        if (callStatus == Call.State.IncomingReceived.name) {
+                            Button(
+                                onClick = onAnswer,
+                                modifier = Modifier.weight(1f).height(50.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16865F))
+                            ) { Text("Answer", fontWeight = FontWeight.Bold) }
+                        }
                         Button(
                             onClick = onHangUp,
-                            enabled = callStatus != "IDLE" && callStatus != Call.State.End.name && callStatus != Call.State.Released.name,
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB8324A))
-                        ) { Text("End", color = Color.White) }
+                            enabled = activeCall,
+                            modifier = Modifier.weight(1f).height(50.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF512433), contentColor = Color(0xFFFFA2B0))
+                        ) {
+                            Icon(Icons.Default.CallEnd, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("End", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (callStatus == Call.State.StreamsRunning.name) {
+                        Button(
+                            onClick = onToggleMute,
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            shape = RoundedCornerShape(13.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isMuted) Color(0xFF573B1C) else SurfaceRaised,
+                                contentColor = if (isMuted) Warning else TextPrimary
+                            )
+                        ) {
+                            Icon(if (isMuted) Icons.Default.MicOff else Icons.Default.Mic, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (isMuted) "Microphone muted • Tap to unmute" else "Microphone on • Tap to mute")
+                        }
+                    }
+                    if (callMessage.isNotBlank() && callStatus !in listOf(Call.State.StreamsRunning.name, Call.State.OutgoingInit.name, Call.State.OutgoingProgress.name)) {
+                        Text(callMessage, color = TextSecondary, fontSize = 11.sp)
                     }
                 }
             }
-            Spacer(Modifier.weight(1f))
-            Text(
-                "Transport: UDP  •  Registration expiry: 60s  •  STUN: Zoiper default",
-                color = Muted, fontSize = 11.sp
-            )
-            Text(
-                "Credentials are used in memory for this session and are not saved by this build. Port 5060 is an unverified initial test value.",
-                color = Muted, fontSize = 10.sp
-            )
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = SurfaceColor)
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("SIP ACCOUNT", color = TextSecondary, fontSize = 10.sp, letterSpacing = 1.7.sp, fontWeight = FontWeight.Bold)
+                            Text(if (connected) "Account connected" else "Set up your account", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        TextButtonLabel(if (showAccountFields) "HIDE" else "EDIT") { showAccountFields = !showAccountFields }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(color = if (connected) Color(0xFF123A36) else SurfaceRaised, shape = CircleShape) {
+                            Icon(Icons.Default.SettingsVoice, contentDescription = null, tint = if (connected) Accent else TextSecondary, modifier = Modifier.padding(9.dp).size(18.dp))
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(if (connected) "Registered with provider" else registrationStatus.replace('_', ' '), color = if (connected) Accent else TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text(registrationMessage, color = TextSecondary, fontSize = 11.sp)
+                        }
+                    }
+                    if (showAccountFields) {
+                        OutlinedTextField(
+                            value = username, onValueChange = { username = it },
+                            label = { Text("SIP username") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp),
+                            colors = aimTextFieldColors()
+                        )
+                        OutlinedTextField(
+                            value = password, onValueChange = { password = it },
+                            label = { Text("SIP password") }, singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp),
+                            colors = aimTextFieldColors()
+                        )
+                        OutlinedTextField(
+                            value = server, onValueChange = { server = it },
+                            label = { Text("SIP server") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp),
+                            colors = aimTextFieldColors()
+                        )
+                        OutlinedTextField(
+                            value = portText, onValueChange = { portText = it.filter(Char::isDigit).take(5) },
+                            label = { Text("SIP port (5060 is an unverified default)") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp),
+                            colors = aimTextFieldColors()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Button(
+                                onClick = { portText.toIntOrNull()?.let { onRegister(username.trim(), password, server.trim(), it) } },
+                                enabled = !connected && username.isNotBlank() && password.isNotBlank() && server.isNotBlank() && (portText.toIntOrNull()?.let { it in 1..65535 } == true),
+                                modifier = Modifier.weight(1f).height(48.dp),
+                                shape = RoundedCornerShape(13.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Background)
+                            ) { Text("Connect account", fontWeight = FontWeight.Bold) }
+                            Button(
+                                onClick = onDisconnect,
+                                enabled = connected || registrationStatus == "REGISTERING",
+                                modifier = Modifier.height(48.dp),
+                                shape = RoundedCornerShape(13.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = SurfaceRaised, contentColor = TextPrimary)
+                            ) { Text("Disconnect") }
+                        }
+                    }
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = SurfaceRaised)
+            ) {
+                Column(modifier = Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("CURRENT NETWORK PROFILE", color = TextSecondary, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+                    Text("UDP  •  60-second registration  •  STUN enabled", color = TextPrimary, fontSize = 12.sp)
+                    Text("Credentials stay in memory for this session. The configured SIP port has not yet been confirmed by the provider.", color = TextSecondary, fontSize = 10.sp)
+                }
+            }
+            Text("AimCall • Built for clear, reliable SIP conversations", color = TextSecondary, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp))
         }
     }
 }
+
+@Composable
+private fun TextButtonLabel(text: String, onClick: () -> Unit) {
+    androidx.compose.material3.TextButton(onClick = onClick) {
+        Text(text, color = Accent, fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 1.sp)
+    }
+}
+
+@Composable
+private fun aimTextFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = Accent,
+    unfocusedBorderColor = Color(0xFF33445B),
+    focusedLabelColor = Accent,
+    unfocusedLabelColor = TextSecondary,
+    cursorColor = Accent,
+    focusedTextColor = TextPrimary,
+    unfocusedTextColor = TextPrimary
+)
