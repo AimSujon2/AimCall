@@ -196,6 +196,12 @@ class SipService : Service() {
         callHistoryStore.clear()
         historyCallback?.invoke(emptyList())
     }
+
+    fun deleteCallHistoryEntry(index: Int): Boolean {
+        val removed = callHistoryStore.removeAt(index)
+        if (removed) historyCallback?.invoke(callHistoryStore.getAll())
+        return removed
+    }
     fun selectAudioEndpoint(id: String): Boolean =
         ::telecomController.isInitialized && telecomController.selectEndpoint(id)
 
