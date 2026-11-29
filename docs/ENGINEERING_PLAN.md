@@ -5,8 +5,10 @@
 - Namespace/application ID: `com.aimcall`.
 - Minimum Android API: 26; compile/target API: 35.
 - Linphone Android SDK dependency is now declared at pinned stable version `5.5.42`, using Linphone's official Maven repository. Dependency resolution/build has not yet been verified by CI.
-- The app now has a first SIP account setup screen and a Liblinphone-backed registration path. It accepts username/password at runtime, uses UDP, applies a 60-second registration expiry, and displays registration-state callbacks. This is implementation work only: compile, runtime registration, and real-provider verification are still pending.
-- The dialer/call controls, incoming-call UI, outgoing call flow, Android Telecom integration, and background service are not implemented yet.
+- The app now has a first SIP account setup screen and a Liblinphone-backed registration path. It accepts username/password at runtime, uses UDP, applies a 60-second registration expiry, and displays registration-state callbacks.
+- Added initial call control: outgoing `inviteAddress`, incoming `Call.State` callback, answer, and terminate actions. The UI requests microphone permission before placing/answering calls.
+- Current call implementation is foreground-only. Android Telecom, background incoming-call service/push, audio routing controls, DTMF, mute, and speaker controls remain unimplemented.
+- Build status: the initial registration milestone has a successful GitHub Actions build. Builds for the newer call-control commits were still running when this note was prepared. No device-level SIP test has been performed.
 
 ## Implementation progress (2026-11-29)
 - Added `SipEngine` around Liblinphone `Core`, `Account`, `AuthInfo`, and `CoreListenerStub` APIs.
