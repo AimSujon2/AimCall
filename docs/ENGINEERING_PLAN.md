@@ -5,7 +5,17 @@
 - Namespace/application ID: `com.aimcall`.
 - Minimum Android API: 26; compile/target API: 35.
 - Linphone Android SDK dependency is now declared at pinned stable version `5.5.42`, using Linphone's official Maven repository. Dependency resolution/build has not yet been verified by CI.
-- Existing screen is a dialer UI preview only. It does not register a SIP account or place calls.
+- The app now has a first SIP account setup screen and a Liblinphone-backed registration path. It accepts username/password at runtime, uses UDP, applies a 60-second registration expiry, and displays registration-state callbacks. This is implementation work only: compile, runtime registration, and real-provider verification are still pending.
+- The dialer/call controls, incoming-call UI, outgoing call flow, Android Telecom integration, and background service are not implemented yet.
+
+## Implementation progress (2026-11-29)
+- Added `SipEngine` around Liblinphone `Core`, `Account`, `AuthInfo`, and `CoreListenerStub` APIs.
+- Added a first account configuration UI with the provider host prefilled, UDP transport, 60-second expiry, and a configurable port field. The initial port value 5060 is explicitly marked unverified.
+- Credentials are currently held in the app process only and are not persisted. They are not included in source code.
+- No APK has been built or tested from this change yet. The next gate is a successful CI compile, followed by registration testing on the user's phone.
+
+## SDK licensing
+- Liblinphone 5.5 Android SDK documentation identifies the SDK as GPLv3. Before distributing a production APK, review GPLv3 source-disclosure obligations and whether a commercial license is needed for the intended distribution model. Do not assume the SDK is permissively licensed.
 
 ## Target architecture
 1. **SIP engine**: Liblinphone/Liblinphone SDK is the leading candidate because it provides a SIP-based media stack, Kotlin/Java bindings, audio calling, and documented Android support. Pin a verified stable SDK version only after checking its Maven coordinates, ABI coverage, Android requirements, and license obligations.
