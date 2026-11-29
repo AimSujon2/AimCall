@@ -29,8 +29,8 @@ class AimCallConnectionService : ConnectionService() {
         )
 
         val connection = AimCallConnection(this)
-        connection.setAddress(address, Connection.PRESENTATION_ALLOWED)
-        connection.setCallerDisplayName(destination, Connection.PRESENTATION_ALLOWED)
+        connection.setAddress(address, android.telecom.TelecomManager.PRESENTATION_ALLOWED)
+        connection.setCallerDisplayName(destination, android.telecom.TelecomManager.PRESENTATION_ALLOWED)
         connection.setAudioModeIsVoip(true)
         connection.setInitializing()
         activeConnection = connection
