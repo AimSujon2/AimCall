@@ -7,7 +7,9 @@
 - Linphone Android SDK dependency is now declared at pinned stable version `5.5.42`, using Linphone's official Maven repository. Dependency resolution/build has not yet been verified by CI.
 - The app now has a first SIP account setup screen and a Liblinphone-backed registration path. It accepts username/password at runtime, uses UDP, applies a 60-second registration expiry, and displays registration-state callbacks.
 - Added initial call control: outgoing `inviteAddress`, incoming `Call.State` callback, answer, and terminate actions. The UI requests microphone permission before placing/answering calls.
-- Current call implementation is foreground-only. Android Telecom, background incoming-call service/push, audio routing controls, DTMF, mute, and speaker controls remain unimplemented.
+- Applied the supplied Zoiper STUN endpoint (`stun.zoiper.com:3478`) through Liblinphone `NatPolicy` with STUN enabled.
+- Added a microphone mute/unmute control for active calls. The state resets when a call ends.
+- Current call implementation is foreground-only. Android Telecom, background incoming-call service/push, speaker/Bluetooth routing, DTMF, call history, and recording remain unimplemented.
 - Build status: the initial registration milestone has a successful GitHub Actions build. Builds for the newer call-control commits were still running when this note was prepared. No device-level SIP test has been performed.
 
 ## Implementation progress (2026-11-29)
