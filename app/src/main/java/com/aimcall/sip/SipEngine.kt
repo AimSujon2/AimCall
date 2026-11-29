@@ -58,7 +58,7 @@ class SipEngine(
         core = sipCore
         sipCore.addListener(listener)
         try {
-            sipCore.start()
+            check(sipCore.start() == 0) { "Liblinphone Core failed to start" }
 
         val identity = factory.createAddress("sip:$username@$domain")
             ?: error("Could not create SIP identity")
