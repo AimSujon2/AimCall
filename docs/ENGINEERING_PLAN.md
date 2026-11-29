@@ -16,6 +16,16 @@
 7. **Recording**: opt-in only, visible recording state and local disclosure. Validate two-way audio capture on each supported Android/OEM path; do not promise universal recording.
 8. **Quality**: unit tests for state transitions and validation; instrumentation tests for Telecom permissions/lifecycle; CI build; manual SIP registration, inbound/outbound, audio-route, network-switch, process-death, and battery tests.
 
+## Known provider configuration (from user's Zoiper screenshots/settings)
+- SIP host/registrar shown: `103.170.231.10`.
+- SIP account transport type: **UDP**.
+- Registration expiry: `60` seconds.
+- Keep-alive timeout: provider/client default.
+- STUN: use default; server `stun.zoiper.com`, port `3478`, refresh period `30` seconds.
+- Zoiper Connectivity screen separately shows Push transport TCP, but Push Proxy is locked behind a subscription. This is not the SIP account transport.
+- Username is visible in the user's screenshot but must not be copied into source control or logs. Password is masked and must be entered locally in the app.
+- SIP server port, outbound proxy, codec preferences, provider push support, and the enabled states of RPORT/STUN advanced options remain unverified.
+
 ## Release gates
 - Debug and release builds pass CI.
 - No credentials in source, logs, or repository history.
@@ -24,10 +34,9 @@
 - Incoming-call behavior after app swipe-away/reboot is tested with provider push support or documented fallback.
 - Release APK is signed and its SHA-256 checksum is provided.
 
-## Provider information required before final integration
-- SIP registrar/domain and optional outbound proxy.
-- Supported transport (UDP/TCP/TLS) and port.
-- Whether the provider supports SIP push / outbound proxy keepalive or requires persistent registration.
+## Remaining provider information required before final integration
+- SIP server port and optional outbound proxy.
 - Allowed codecs and any account-specific NAT restrictions.
+- Whether the provider supports a push service other than Zoiper's subscription-based push proxy, or requires persistent registration.
 
 **Do not place SIP passwords, authentication tokens, or private provisioning files in this repository.**
