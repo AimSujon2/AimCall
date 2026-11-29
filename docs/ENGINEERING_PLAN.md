@@ -19,6 +19,7 @@
 ## Known provider configuration (from user's Zoiper screenshots/settings)
 - SIP host/registrar shown: `103.170.231.10`.
 - SIP account transport type: **UDP**.
+- User confirms Zoiper shows the SIP account as **Registered**. This confirms the current Zoiper account can register, but does not by itself prove the exact server port or incoming-call reachability.
 - Registration expiry: `60` seconds.
 - Keep-alive timeout: provider/client default.
 - STUN: use default; server `stun.zoiper.com`, port `3478`, refresh period `30` seconds.
