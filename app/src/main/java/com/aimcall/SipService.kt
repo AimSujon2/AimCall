@@ -14,6 +14,7 @@ import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import com.aimcall.sip.SipEngine
+import com.aimcall.telecom.AudioEndpoint
 import com.aimcall.telecom.TelecomCallController
 import org.linphone.core.Call
 import org.linphone.core.RegistrationState
@@ -34,6 +35,7 @@ class SipService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var registrationCallback: ((RegistrationState, String) -> Unit)? = null
     private var callCallback: ((Call?, Call.State?, String) -> Unit)? = null
+    private var audioEndpointsCallback: ((List<AudioEndpoint>, AudioEndpoint?) -> Unit)? = null
     private lateinit var sipEngine: SipEngine
     private var callForeground = false
     private var incomingCall = false
@@ -80,7 +82,10 @@ class SipService : Service() {
             applicationContext,
             onAnswerRequested = { runCatching { sipEngine.answerCall() } },
             onDisconnectRequested = { runCatching { sipEngine.declineOrHangUp() } },
-            onCallAdded = { startCallForeground() }
+            onCallAdded = { startCallForeground() },
+            onAudioEndpointsChanged = { endpoints, current ->
+                mainHandler.post { audioEndpointsCallback?.invoke(endpoints, current) }
+            }
         )
     }
 
@@ -96,10 +101,12 @@ class SipService : Service() {
 
     fun setCallbacks(
         onRegistrationChanged: ((RegistrationState, String) -> Unit)?,
-        onCallChanged: ((Call?, Call.State?, String) -> Unit)?
+        onCallChanged: ((Call?, Call.State?, String) -> Unit)?,
+        onAudioEndpointsChanged: ((List<AudioEndpoint>, AudioEndpoint?) -> Unit)?
     ) {
         registrationCallback = onRegistrationChanged
         callCallback = onCallChanged
+        audioEndpointsCallback = onAudioEndpointsChanged
     }
 
     fun register(username: String, password: String, domain: String, port: Int) =
@@ -113,6 +120,8 @@ class SipService : Service() {
         if (!::telecomController.isInitialized || !telecomController.disconnectFromUi()) sipEngine.declineOrHangUp()
     }
     fun setMuted(muted: Boolean) = sipEngine.setMuted(muted)
+    fun selectAudioEndpoint(id: String): Boolean =
+        ::telecomController.isInitialized && telecomController.selectEndpoint(id)
 
     fun unregister() {
         sipEngine.unregister()
@@ -215,6 +224,7 @@ class SipService : Service() {
     override fun onDestroy() {
         registrationCallback = null
         callCallback = null
+        audioEndpointsCallback = null
         if (::telecomController.isInitialized) telecomController.close()
         if (::sipEngine.isInitialized) sipEngine.unregister()
         super.onDestroy()
