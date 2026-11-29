@@ -1,23 +1,36 @@
 # AimCall
 
-A native Android SIP softphone focused on reliable calling, Android Telecom integration, and low background battery use.
+AimCall is an Android SIP softphone project built with Kotlin, Jetpack Compose, and the Liblinphone Android SDK.
 
-## Current status
+## Current implementation
 
-This repository contains the initial Android project scaffold. SIP registration, calling, push notifications, Telecom integration, and recording are planned milestones, not yet implemented.
+- SIP account registration using runtime-entered credentials.
+- UDP transport, 60-second registration expiry, and STUN configuration.
+- Outgoing SIP calls and incoming-call state handling.
+- Answer and end call controls.
+- Microphone mute/unmute.
+- Explicit audio call parameters and microphone selection for outgoing calls.
+- Responsive dark Compose interface with human-readable call progress.
+- GitHub Actions debug APK build.
 
-## Planned milestones
+## Current limitations
 
-1. Android app foundation and modern dialer UI
-2. SIP account configuration and registration
-3. Outgoing and incoming SIP calls
-4. Android Telecom / ConnectionService integration
-5. Push-based incoming call wake-up where the SIP provider supports it
-6. Optional call recording, subject to Android version, device, provider, and local-law restrictions
+- The latest microphone configuration change has compiled, but must still be verified on the target phone for two-way audio.
+- SIP Core is currently owned by the Activity. Background execution and screen-off call continuity are not production-ready.
+- AndroidX Core-Telecom / ConnectionService integration and ongoing call notifications are not implemented.
+- Incoming-call delivery after process death is not guaranteed. Provider push support has not been established.
+- Speaker/Bluetooth endpoint controls, DTMF, hold, call history, and recording are not implemented.
+- Credentials are currently session-only and are not restored after process death.
+- SIP port 5060 is an initial default and has not been confirmed by the provider.
+
+See [the technical review and phased roadmap](docs/TECHNICAL_REVIEW_AND_ROADMAP.md) for the audit and next milestones.
 
 ## Build
 
-Open this project in Android Studio with a compatible Android Gradle Plugin and JDK 17, then sync and run the `:app` configuration.
+Open the project in Android Studio with JDK 17 and a compatible Android Gradle Plugin, or use the GitHub Actions workflow to build a debug APK.
 
 Never commit SIP passwords, API keys, or other credentials.
-\n\n## SDK licensing\n\nThe Liblinphone Android SDK used by this project is documented as GPLv3. Review the license obligations and whether a commercial license is required before distributing a production build. See the [official API documentation](https://download.linphone.org/releases/docs/liblinphone/5.5/java/index.html).\n
+
+## SDK licensing
+
+The Liblinphone Android SDK used by this project is documented as GPLv3. Review the GPLv3 obligations and whether a commercial license is required before distributing a production build. See the [official Liblinphone 5.5 API documentation](https://download.linphone.org/releases/docs/liblinphone/5.5/java/index.html).
