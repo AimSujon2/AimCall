@@ -20,3 +20,4 @@ This repository contains the initial Android project scaffold. SIP registration,
 Open this project in Android Studio with a compatible Android Gradle Plugin and JDK 17, then sync and run the `:app` configuration.
 
 Never commit SIP passwords, API keys, or other credentials.
+\n\n## SDK licensing\n\nThe Liblinphone Android SDK used by this project is documented as GPLv3. Review the license obligations and whether a commercial license is required before distributing a production build. See the [official API documentation](https://download.linphone.org/releases/docs/liblinphone/5.5/java/index.html).\n
