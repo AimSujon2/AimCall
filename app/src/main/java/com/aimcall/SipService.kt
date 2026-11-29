@@ -13,6 +13,7 @@ import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import com.aimcall.sip.SipEngine
+import com.aimcall.telecom.TelecomCallController
 import org.linphone.core.Call
 import org.linphone.core.RegistrationState
 
@@ -34,6 +35,7 @@ class SipService : Service() {
     private var callCallback: ((Call?, Call.State?, String) -> Unit)? = null
     private lateinit var sipEngine: SipEngine
     private var callForeground = false
+    private lateinit var telecomController: TelecomCallController
 
     override fun onCreate() {
         super.onCreate()
@@ -47,12 +49,31 @@ class SipService : Service() {
                 mainHandler.post {
                     callCallback?.invoke(call, state, message)
                     when (state) {
-                        Call.State.StreamsRunning -> startCallForeground()
-                        Call.State.End, Call.State.Released, Call.State.Error -> stopCallForeground()
+                        Call.State.IncomingReceived -> {
+                            val address = call?.remoteAddress?.asStringUriOnly() ?: "sip:unknown@aimcall.local"
+                            telecomController.registerCall("Incoming call", address, true)
+                        }
+                        Call.State.OutgoingInit -> {
+                            val address = call?.remoteAddress?.asStringUriOnly() ?: "sip:outgoing@aimcall.local"
+                            telecomController.registerCall("Outgoing call", address, false)
+                        }
+                        Call.State.StreamsRunning -> {
+                            telecomController.markConnected()
+                            startCallForeground()
+                        }
+                        Call.State.End, Call.State.Released, Call.State.Error -> {
+                            telecomController.markRemoteEnded()
+                            stopCallForeground()
+                        }
                         else -> Unit
                     }
                 }
             }
+        )
+        telecomController = TelecomCallController(
+            applicationContext,
+            onAnswerRequested = { runCatching { sipEngine.answerCall() } },
+            onDisconnectRequested = { runCatching { sipEngine.declineOrHangUp() } }
         )
     }
 
@@ -72,8 +93,12 @@ class SipService : Service() {
         sipEngine.register(username, password, domain, port)
 
     fun makeCall(destination: String) = sipEngine.makeCall(destination)
-    fun answerCall() = sipEngine.answerCall()
-    fun declineOrHangUp() = sipEngine.declineOrHangUp()
+    fun answerCall() {
+        if (::telecomController.isInitialized) telecomController.answerFromUi() else sipEngine.answerCall()
+    }
+    fun declineOrHangUp() {
+        if (::telecomController.isInitialized) telecomController.disconnectFromUi() else sipEngine.declineOrHangUp()
+    }
     fun setMuted(muted: Boolean) = sipEngine.setMuted(muted)
 
     fun unregister() {
@@ -148,6 +173,7 @@ class SipService : Service() {
     override fun onDestroy() {
         registrationCallback = null
         callCallback = null
+        if (::telecomController.isInitialized) telecomController.close()
         if (::sipEngine.isInitialized) sipEngine.unregister()
         super.onDestroy()
     }
