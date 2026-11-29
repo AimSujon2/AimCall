@@ -47,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -247,6 +248,22 @@ private fun AimCallScreen(
     var portText by remember { mutableStateOf("5060") }
     var destination by remember { mutableStateOf("") }
     var showAccountFields by remember { mutableStateOf(true) }
+    var elapsedSeconds by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(callStatus) {
+        if (callStatus == Call.State.StreamsRunning.name) {
+            elapsedSeconds = 0
+            while (true) {
+                delay(1_000)
+                elapsedSeconds += 1
+            }
+        } else if (callStatus in listOf(
+                "IDLE", Call.State.End.name, Call.State.Released.name, Call.State.Error.name
+            )
+        ) {
+            elapsedSeconds = 0
+        }
+    }
 
     val connected = registrationStatus == RegistrationState.Ok.name
     val activeCall = callStatus !in listOf(
@@ -315,6 +332,14 @@ private fun AimCallScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text("CALL", color = TextSecondary, fontSize = 10.sp, letterSpacing = 1.8.sp, fontWeight = FontWeight.Bold)
                             Text(callLabel, color = callTint, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                            if (callStatus == Call.State.StreamsRunning.name) {
+                                Text(
+                                    "Duration  ${formatCallDuration(elapsedSeconds)}",
+                                    color = Accent,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                         Surface(color = SurfaceRaised, shape = CircleShape, modifier = Modifier.size(54.dp)) {
                             Icon(
@@ -493,6 +518,17 @@ private fun AimCallScreen(
             }
             Text("AimCall • Built for clear, reliable SIP conversations", color = TextSecondary, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp))
         }
+    }
+}
+
+private fun formatCallDuration(totalSeconds: Int): String {
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        "%d:%02d:%02d".format(hours, minutes, seconds)
+    } else {
+        "%02d:%02d".format(minutes, seconds)
     }
 }
 
