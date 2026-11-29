@@ -204,6 +204,12 @@ class SipService : Service() {
         stopCallForeground()
     }
 
+    fun forgetAccount() {
+        sipEngine.unregister()
+        sipAccountStore.clear()
+        stopCallForeground()
+    }
+
     private fun startCallForeground() {
         if (callForeground) return
         val notification = buildCallNotification()
