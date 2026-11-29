@@ -23,7 +23,8 @@ import kotlinx.coroutines.launch
 class TelecomCallController(
     context: Context,
     private val onAnswerRequested: () -> Unit,
-    private val onDisconnectRequested: () -> Unit
+    private val onDisconnectRequested: () -> Unit,
+    private val onCallAdded: () -> Unit
 ) {
     private val callsManager = CallsManager(context.applicationContext).apply {
         registerAppWithTelecom(CallsManager.CAPABILITY_BASELINE)
@@ -60,6 +61,7 @@ class TelecomCallController(
                     { }
                 ) {
                     val callControl = this
+                    onCallAdded()
                     scope.launch {
                         channel.consumeAsFlow().collect { action ->
                             when (action) {
