@@ -324,6 +324,8 @@ private fun AimCallScreen(
     var showClearHistoryConfirmation by remember { mutableStateOf(false) }
     var showForgetAccountConfirmation by remember { mutableStateOf(false) }
     var pendingDeleteHistoryIndex by remember { mutableStateOf<Int?>(null) }
+    var historySearch by remember { mutableStateOf("") }
+    var historyFilter by remember { mutableStateOf("ALL") }
 
     LaunchedEffect(callStatus) {
         if (callStatus == Call.State.StreamsRunning.name) {
@@ -645,7 +647,46 @@ private fun AimCallScreen(
                     if (callHistory.isEmpty()) {
                         Text("Your recent calls will appear here.", color = TextSecondary, fontSize = 12.sp)
                     } else {
-                        callHistory.forEachIndexed { index, entry ->
+                        OutlinedTextField(
+                            value = historySearch,
+                            onValueChange = { historySearch = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            placeholder = { Text("Search name or number", color = TextSecondary) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = aimTextFieldColors()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            listOf("ALL" to "All", "INCOMING" to "Incoming", "OUTGOING" to "Outgoing", "MISSED" to "Missed").forEach { (filter, label) ->
+                                val selected = historyFilter == filter
+                                androidx.compose.material3.FilterChip(
+                                    selected = selected,
+                                    onClick = { historyFilter = filter },
+                                    label = { Text(label, fontSize = 10.sp) },
+                                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = Color(0xFF123A36),
+                                        selectedLabelColor = Accent,
+                                        labelColor = TextSecondary
+                                    )
+                                )
+                            }
+                        }
+                        val visibleHistory = callHistory.mapIndexed { originalIndex, item -> originalIndex to item }
+                            .filter { (_, item) ->
+                                val address = item.address.removePrefix("sip:").substringBefore("@")
+                                val matchesSearch = historySearch.isBlank() || address.contains(historySearch.trim(), ignoreCase = true) || item.address.contains(historySearch.trim(), ignoreCase = true)
+                                val matchesFilter = when (historyFilter) {
+                                    "INCOMING" -> item.direction == "INCOMING"
+                                    "OUTGOING" -> item.direction == "OUTGOING"
+                                    "MISSED" -> item.result == "MISSED"
+                                    else -> true
+                                }
+                                matchesSearch && matchesFilter
+                            }
+                        if (visibleHistory.isEmpty()) {
+                            Text("No calls match your search or filter.", color = TextSecondary, fontSize = 12.sp)
+                        }
+                        visibleHistory.forEachIndexed { index, (originalIndex, entry) ->
                             if (index > 0) androidx.compose.material3.HorizontalDivider(color = Color(0xFF26364B))
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
@@ -669,7 +710,7 @@ private fun AimCallScreen(
                                         Text("Duration  ${formatCallDuration(entry.durationSeconds.toInt())}", color = TextSecondary, fontSize = 10.sp)
                                     }
                                     androidx.compose.material3.TextButton(
-                                        onClick = { pendingDeleteHistoryIndex = index },
+                                        onClick = { pendingDeleteHistoryIndex = originalIndex },
                                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 0.dp)
                                     ) {
                                         Text("×", color = TextSecondary, fontSize = 22.sp)
