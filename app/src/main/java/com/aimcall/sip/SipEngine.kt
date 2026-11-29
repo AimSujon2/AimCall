@@ -137,6 +137,13 @@ class SipEngine(
         call.terminate()
     }
 
+    fun sendDtmf(digit: Char) {
+        require(digit in "0123456789*#") { "Unsupported keypad tone" }
+        val call = activeCall ?: core?.currentCall ?: error("No active call")
+        check(call.state == Call.State.StreamsRunning) { "Keypad tones are available during an active call" }
+        check(call.sendDtmf(digit) == 0) { "Could not send keypad tone" }
+    }
+
     fun setMuted(muted: Boolean) {
         val sipCore = core ?: error("Connect the SIP account first")
         check(sipCore.inCall()) { "Mute is available during a call" }
