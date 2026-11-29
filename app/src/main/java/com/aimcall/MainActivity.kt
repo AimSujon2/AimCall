@@ -2,6 +2,8 @@ package com.aimcall
 
 import android.os.Bundle
 import android.content.ComponentName
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
@@ -154,6 +156,11 @@ class MainActivity : ComponentActivity() {
                     audioEndpoints = audioEndpoints,
                     currentAudioEndpointId = currentAudioEndpointId,
                     callHistory = callHistory,
+                    onCopyCallAddress = { address ->
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Call address", address))
+                        callMessage = "Number copied"
+                    },
                     onExportCallHistory = {
                         if (callHistory.isEmpty()) {
                             callMessage = "There is no call history to export"
@@ -322,7 +329,7 @@ private fun AimCallScreen(
     audioEndpoints: List<AudioEndpoint>,
     currentAudioEndpointId: String?,
     callHistory: List<CallHistoryEntry>,
-    onExportCallHistory: () -> Unit,
+    onCopyCallAddress: (String) -> Unit,\n    onExportCallHistory: () -> Unit,
     onClearCallHistory: () -> Unit,
     onDeleteCallHistoryEntry: (Int) -> Unit,
     onSelectAudioEndpoint: (String) -> Unit,
@@ -730,6 +737,21 @@ private fun AimCallScreen(
                                         }
                                         Text(resultLabel, color = if (entry.result == "MISSED" || entry.result == "FAILED") Danger else Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         Text("Duration  ${formatCallDuration(entry.durationSeconds.toInt())}", color = TextSecondary, fontSize = 10.sp)
+                                    }
+                                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                                        androidx.compose.material3.TextButton(
+                                            onClick = { onCall(entry.address) },
+                                            enabled = connected && !activeCall,
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 0.dp)
+                                        ) {
+                                            Text("CALL", color = if (connected && !activeCall) Accent else TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        androidx.compose.material3.TextButton(
+                                            onClick = { onCopyCallAddress(displayAddress) },
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 0.dp)
+                                        ) {
+                                            Text("COPY", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        }
                                     }
                                     androidx.compose.material3.TextButton(
                                         onClick = { pendingDeleteHistoryIndex = originalIndex },
