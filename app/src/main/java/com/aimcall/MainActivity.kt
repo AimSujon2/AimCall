@@ -154,6 +154,13 @@ class MainActivity : ComponentActivity() {
                     audioEndpoints = audioEndpoints,
                     currentAudioEndpointId = currentAudioEndpointId,
                     callHistory = callHistory,
+                    onClearCallHistory = {
+                        try {
+                            checkNotNull(sipService) { "SIP service is starting" }.clearCallHistory()
+                        } catch (error: Exception) {
+                            callMessage = error.message ?: "Could not clear call history"
+                        }
+                    },
                     onSelectAudioEndpoint = { endpointId ->
                         try {
                             val selected = checkNotNull(sipService) { "SIP service is starting" }
@@ -274,6 +281,7 @@ private fun AimCallScreen(
     audioEndpoints: List<AudioEndpoint>,
     currentAudioEndpointId: String?,
     callHistory: List<CallHistoryEntry>,
+    onClearCallHistory: () -> Unit,
     onSelectAudioEndpoint: (String) -> Unit,
     onToggleMute: () -> Unit,
     onCall: (String) -> Unit,
@@ -290,6 +298,7 @@ private fun AimCallScreen(
     var destination by remember { mutableStateOf("") }
     var showAccountFields by remember { mutableStateOf(true) }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
+    var showClearHistoryConfirmation by remember { mutableStateOf(false) }
 
     LaunchedEffect(callStatus) {
         if (callStatus == Call.State.StreamsRunning.name) {
@@ -304,6 +313,30 @@ private fun AimCallScreen(
         ) {
             elapsedSeconds = 0
         }
+    }
+
+    if (showClearHistoryConfirmation) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showClearHistoryConfirmation = false },
+            title = { Text("Clear call history?") },
+            text = { Text("This will permanently delete all saved recent calls from this device.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        onClearCallHistory()
+                        showClearHistoryConfirmation = false
+                    }
+                ) { Text("Clear", color = Danger) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showClearHistoryConfirmation = false }) {
+                    Text("Cancel", color = Accent)
+                }
+            },
+            containerColor = SurfaceColor,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary
+        )
     }
 
     val connected = registrationStatus == RegistrationState.Ok.name
@@ -524,7 +557,12 @@ private fun AimCallScreen(
                             Text("CALL HISTORY", color = TextSecondary, fontSize = 10.sp, letterSpacing = 1.7.sp, fontWeight = FontWeight.Bold)
                             Text("Recent calls", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         }
-                        Text("${callHistory.size} / 50", color = TextSecondary, fontSize = 11.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("${callHistory.size} / 50", color = TextSecondary, fontSize = 11.sp)
+                            if (callHistory.isNotEmpty()) {
+                                TextButtonLabel("CLEAR") { showClearHistoryConfirmation = true }
+                            }
+                        }
                     }
                     if (callHistory.isEmpty()) {
                         Text("Your recent calls will appear here.", color = TextSecondary, fontSize = 12.sp)
