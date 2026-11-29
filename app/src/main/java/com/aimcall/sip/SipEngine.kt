@@ -42,6 +42,8 @@ class SipEngine(
         val sipCore = factory.createCore(null, null, appContext)
         core = sipCore
         sipCore.addListener(listener)
+        try {
+            sipCore.start()
 
         val identity = factory.createAddress("sip:$username@$domain")
             ?: error("Could not create SIP identity")
@@ -60,9 +62,12 @@ class SipEngine(
 
         val sipAccount = sipCore.createAccount(params)
         check(sipCore.addAccount(sipAccount) == 0) { "Could not add SIP account" }
-        sipCore.defaultAccount = sipAccount
+        sipCore.setDefaultAccount(sipAccount)
         account = sipAccount
-        sipCore.start()
+        } catch (error: Exception) {
+            unregister()
+            throw error
+        }
     }
 
     fun unregister() {
