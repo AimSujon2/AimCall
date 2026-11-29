@@ -94,10 +94,10 @@ class SipService : Service() {
 
     fun makeCall(destination: String) = sipEngine.makeCall(destination)
     fun answerCall() {
-        if (::telecomController.isInitialized) telecomController.answerFromUi() else sipEngine.answerCall()
+        if (!::telecomController.isInitialized || !telecomController.answerFromUi()) sipEngine.answerCall()
     }
     fun declineOrHangUp() {
-        if (::telecomController.isInitialized) telecomController.disconnectFromUi() else sipEngine.declineOrHangUp()
+        if (!::telecomController.isInitialized || !telecomController.disconnectFromUi()) sipEngine.declineOrHangUp()
     }
     fun setMuted(muted: Boolean) = sipEngine.setMuted(muted)
 
@@ -114,7 +114,12 @@ class SipService : Service() {
                 startForeground(
                     NOTIFICATION_ID,
                     notification,
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+                    } else {
+                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                    }
                 )
             } else {
                 startForeground(NOTIFICATION_ID, notification)
