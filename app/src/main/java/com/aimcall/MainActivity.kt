@@ -1,6 +1,11 @@
 package com.aimcall
 
 import android.os.Bundle
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
@@ -51,7 +56,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aimcall.sip.SipEngine
+import com.aimcall.SipService
 import org.linphone.core.Call
 import org.linphone.core.RegistrationState
 
@@ -65,32 +70,51 @@ private val Danger = Color(0xFFFF647C)
 private val Warning = Color(0xFFFFC66D)
 
 class MainActivity : ComponentActivity() {
-    private lateinit var sipEngine: SipEngine
+    private var sipService: SipService? = null
+    private var serviceBound = false
     private var callStatus by mutableStateOf("IDLE")
     private var callMessage by mutableStateOf("Ready when you are")
     private var isMuted by mutableStateOf(false)
     private var registrationStatus by mutableStateOf("NOT CONNECTED")
     private var registrationMessage by mutableStateOf("Add your SIP account to get started")
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        sipEngine = SipEngine(
-            applicationContext,
-            onRegistrationChanged = { state, message ->
-                runOnUiThread {
-                    registrationStatus = state.name
-                    registrationMessage = message
-                }
-            },
-            onCallChanged = { _, state, message ->
-                runOnUiThread {
-                    callStatus = state?.name ?: "IDLE"
-                    callMessage = message
-                    if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) {
-                        isMuted = false
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            val localBinder = binder as? SipService.LocalBinder ?: return
+            sipService = localBinder.service()
+            serviceBound = true
+            sipService?.setCallbacks(
+                onRegistrationChanged = { state, message ->
+                    runOnUiThread {
+                        registrationStatus = state.name
+                        registrationMessage = message
+                    }
+                },
+                onCallChanged = { _, state, message ->
+                    runOnUiThread {
+                        callStatus = state?.name ?: "IDLE"
+                        callMessage = message
+                        if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) {
+                            isMuted = false
+                        }
                     }
                 }
-            }
+            )
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            sipService = null
+            serviceBound = false
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        startService(Intent(this, SipService::class.java))
+        serviceBound = bindService(
+            Intent(this, SipService::class.java),
+            serviceConnection,
+            Context.BIND_AUTO_CREATE
         )
 
         setContent {
@@ -112,7 +136,7 @@ class MainActivity : ComponentActivity() {
                     onToggleMute = {
                         try {
                             val next = !isMuted
-                            sipEngine.setMuted(next)
+                            checkNotNull(sipService) { "SIP service is starting" }.setMuted(next)
                             isMuted = next
                         } catch (error: Exception) {
                             callMessage = error.message ?: "Could not change microphone state"
@@ -127,7 +151,7 @@ class MainActivity : ComponentActivity() {
                             )
                         } else {
                             try {
-                                sipEngine.makeCall(destination)
+                                checkNotNull(sipService) { "SIP service is starting" }.makeCall(destination)
                                 callStatus = Call.State.OutgoingInit.name
                                 callMessage = "Starting your call…"
                             } catch (error: Exception) {
@@ -145,7 +169,7 @@ class MainActivity : ComponentActivity() {
                             )
                         } else {
                             try {
-                                sipEngine.answerCall()
+                                checkNotNull(sipService) { "SIP service is starting" }.answerCall()
                             } catch (error: Exception) {
                                 callStatus = "ERROR"
                                 callMessage = error.message ?: "Could not answer the call"
@@ -154,7 +178,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onHangUp = {
                         try {
-                            sipEngine.declineOrHangUp()
+                            checkNotNull(sipService) { "SIP service is starting" }.declineOrHangUp()
                         } catch (error: Exception) {
                             callMessage = error.message ?: "Could not end the call"
                         }
@@ -163,19 +187,23 @@ class MainActivity : ComponentActivity() {
                         registrationStatus = "REGISTERING"
                         registrationMessage = "Connecting securely to your SIP provider…"
                         try {
-                            sipEngine.register(username, password, domain, port)
+                            checkNotNull(sipService) { "SIP service is starting" }.register(username.trim(), password, domain.trim(), port)
                         } catch (error: Exception) {
                             registrationStatus = "ERROR"
                             registrationMessage = error.message ?: "SIP connection failed"
                         }
                     },
                     onDisconnect = {
-                        sipEngine.unregister()
-                        registrationStatus = "DISCONNECTED"
-                        registrationMessage = "SIP account disconnected"
-                        callStatus = "IDLE"
-                        callMessage = "Ready when you are"
-                        isMuted = false
+                        try {
+                            checkNotNull(sipService) { "SIP service is starting" }.unregister()
+                            registrationStatus = "DISCONNECTED"
+                            registrationMessage = "SIP account disconnected"
+                            callStatus = "IDLE"
+                            callMessage = "Ready when you are"
+                            isMuted = false
+                        } catch (error: Exception) {
+                            registrationMessage = error.message ?: "Could not disconnect SIP account"
+                        }
                     }
                 )
             }
@@ -186,7 +214,11 @@ class MainActivity : ComponentActivity() {
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     override fun onDestroy() {
-        if (::sipEngine.isInitialized) sipEngine.unregister()
+        sipService?.setCallbacks(null, null)
+        if (serviceBound) {
+            unbindService(serviceConnection)
+            serviceBound = false
+        }
         super.onDestroy()
     }
 
