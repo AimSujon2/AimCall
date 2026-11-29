@@ -23,6 +23,7 @@ class SipEngine(
     private var core: Core? = null
     private var account: Account? = null
     private var activeCall: Call? = null
+    private var registeredDomain: String? = null
 
     private val listener = object : CoreListenerStub() {
         override fun onAccountRegistrationStateChanged(
@@ -52,6 +53,7 @@ class SipEngine(
         require(port in 1..65535) { "Invalid SIP port" }
 
         unregister()
+        registeredDomain = domain
         val sipCore = factory.createCore(null, null, appContext)
         core = sipCore
         sipCore.addListener(listener)
@@ -90,8 +92,7 @@ class SipEngine(
         val target = if (destination.startsWith("sip:", ignoreCase = true)) {
             destination
         } else {
-            val domain = account?.params?.identityAddress?.domain
-                ?: error("SIP account domain is unavailable")
+            val domain = registeredDomain ?: error("SIP account domain is unavailable")
             "sip:${destination.trim()}@$domain"
         }
         val address = factory.createAddress(target) ?: error("Invalid destination")
@@ -118,6 +119,7 @@ class SipEngine(
         } finally {
             account = null
             activeCall = null
+            registeredDomain = null
             core = null
         }
     }
