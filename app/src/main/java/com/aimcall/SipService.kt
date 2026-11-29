@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import com.aimcall.sip.SipEngine
@@ -47,11 +48,16 @@ class SipService : Service() {
     private lateinit var sipEngine: SipEngine
     private var callForeground = false
     private var incomingCall = false
+    private var callWakeLock: PowerManager.WakeLock? = null
     private lateinit var telecomController: TelecomCallController
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        callWakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AimCall:ActiveCall").apply {
+                setReferenceCounted(false)
+            }
         callHistoryStore = CallHistoryStore(applicationContext)
         sipEngine = SipEngine(
             applicationContext,
@@ -191,6 +197,11 @@ class SipService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
             callForeground = true
+            // Keep the SIP media thread scheduled while the display is off.
+            // Timeout is a safety net in case Android misses a call teardown callback.
+            callWakeLock?.let { lock ->
+                if (!lock.isHeld) lock.acquire(4 * 60 * 60 * 1000L)
+            }
         } catch (_: SecurityException) {
             // A microphone FGS can only be promoted while the app meets Android's
             // while-in-use permission rules. The call remains managed by this service.
@@ -205,6 +216,7 @@ class SipService : Service() {
     }
 
     private fun stopCallForeground() {
+        callWakeLock?.let { lock -> if (lock.isHeld) lock.release() }
         if (!callForeground) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -273,6 +285,8 @@ class SipService : Service() {
         historyCallback = null
         if (::telecomController.isInitialized) telecomController.close()
         if (::sipEngine.isInitialized) sipEngine.unregister()
+        callWakeLock?.let { lock -> if (lock.isHeld) lock.release() }
+        callWakeLock = null
         super.onDestroy()
     }
 
