@@ -164,6 +164,7 @@ class SipService : Service() {
         if (!::telecomController.isInitialized || !telecomController.disconnectFromUi()) sipEngine.declineOrHangUp()
     }
     fun setMuted(muted: Boolean) = sipEngine.setMuted(muted)
+    fun sendDtmf(digit: Char) = sipEngine.sendDtmf(digit)
     fun selectAudioEndpoint(id: String): Boolean =
         ::telecomController.isInitialized && telecomController.selectEndpoint(id)
 
