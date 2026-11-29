@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
 import com.aimcall.sip.SipEngine
 import com.aimcall.telecom.TelecomCallController
 import org.linphone.core.Call
@@ -52,10 +53,12 @@ class SipService : Service() {
                         Call.State.IncomingReceived -> {
                             val address = call?.remoteAddress?.asStringUriOnly() ?: "sip:unknown@aimcall.local"
                             telecomController.registerCall("Incoming call", address, true)
+                            startCallForeground()
                         }
                         Call.State.OutgoingInit -> {
                             val address = call?.remoteAddress?.asStringUriOnly() ?: "sip:outgoing@aimcall.local"
                             telecomController.registerCall("Outgoing call", address, false)
+                            startCallForeground()
                         }
                         Call.State.StreamsRunning -> {
                             telecomController.markConnected()
@@ -77,7 +80,12 @@ class SipService : Service() {
         )
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_NOTIFICATION_HANGUP) {
+            declineOrHangUp()
+        }
+        return START_STICKY
+    }
 
     override fun onBind(intent: Intent?): IBinder = binder
 
@@ -153,14 +161,22 @@ class SipService : Service() {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val hangUpIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, SipService::class.java).setAction(ACTION_NOTIFICATION_HANGUP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val caller = Person.Builder().setName("AimCall").build()
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_action_call)
             .setContentTitle("AimCall")
-            .setContentText("Call in progress")
+            .setContentText("Call active")
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setOngoing(true)
             .setContentIntent(openApp)
+            .setStyle(NotificationCompat.CallStyle.forOngoingCall(caller, hangUpIntent))
             .build()
     }
 
@@ -186,5 +202,6 @@ class SipService : Service() {
     companion object {
         private const val CHANNEL_ID = "aimcall_active_call"
         private const val NOTIFICATION_ID = 4102
+        private const val ACTION_NOTIFICATION_HANGUP = "com.aimcall.action.NOTIFICATION_HANGUP"
     }
 }
