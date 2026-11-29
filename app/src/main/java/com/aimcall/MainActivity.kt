@@ -645,7 +645,7 @@ private fun AimCallScreen(
                     if (callHistory.isEmpty()) {
                         Text("Your recent calls will appear here.", color = TextSecondary, fontSize = 12.sp)
                     } else {
-                        callHistory.take(10).forEachIndexed { index, entry ->
+                        callHistory.forEachIndexed { index, entry ->
                             if (index > 0) androidx.compose.material3.HorizontalDivider(color = Color(0xFF26364B))
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
@@ -657,6 +657,7 @@ private fun AimCallScreen(
                                     val displayAddress = entry.address.removePrefix("sip:").substringBefore("@")
                                     Text(displayAddress.ifBlank { "Unknown caller" }, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                     Text("$directionLabel  •  ${formatHistoryDate(entry.timestamp)}", color = TextSecondary, fontSize = 10.sp)
+                                    Text("Call date and time", color = TextSecondary.copy(alpha = 0.72f), fontSize = 9.sp)
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -666,7 +667,7 @@ private fun AimCallScreen(
                                             else -> if (entry.direction == "INCOMING") "Received" else "Dialed"
                                         }
                                         Text(resultLabel, color = if (entry.result == "MISSED" || entry.result == "FAILED") Danger else Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                        Text(formatCallDuration(entry.durationSeconds.toInt()), color = TextSecondary, fontSize = 10.sp)
+                                        Text("Duration  ${formatCallDuration(entry.durationSeconds.toInt())}", color = TextSecondary, fontSize = 10.sp)
                                     }
                                     androidx.compose.material3.TextButton(
                                         onClick = { pendingDeleteHistoryIndex = index },
