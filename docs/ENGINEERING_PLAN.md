@@ -20,6 +20,7 @@
 - SIP host/registrar shown: `103.170.231.10`.
 - SIP account transport type: **UDP**.
 - User confirms Zoiper shows the SIP account as **Registered**. This confirms the current Zoiper account can register, but does not by itself prove the exact server port or incoming-call reachability.
+- User confirms **incoming calls also arrive successfully in Zoiper**. This establishes inbound calling works in the current Zoiper/provider setup, but AimCall must still implement and independently verify inbound call handling, background delivery, and audio.
 - Registration expiry: `60` seconds.
 - Keep-alive timeout: provider/client default.
 - STUN: use default; server `stun.zoiper.com`, port `3478`, refresh period `30` seconds.
