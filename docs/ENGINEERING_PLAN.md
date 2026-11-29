@@ -4,6 +4,7 @@
 - Android application: Kotlin + Jetpack Compose.
 - Namespace/application ID: `com.aimcall`.
 - Minimum Android API: 26; compile/target API: 35.
+- Linphone Android SDK dependency is now declared at pinned stable version `5.5.42`, using Linphone's official Maven repository. Dependency resolution/build has not yet been verified by CI.
 - Existing screen is a dialer UI preview only. It does not register a SIP account or place calls.
 
 ## Target architecture
