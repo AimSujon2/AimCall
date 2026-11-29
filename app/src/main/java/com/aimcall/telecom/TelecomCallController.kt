@@ -6,6 +6,7 @@ import android.telecom.DisconnectCause
 import androidx.core.telecom.CallAttributesCompat
 import androidx.core.telecom.CallControlResult
 import androidx.core.telecom.CallControlScope
+import androidx.core.telecom.CallEndpointCompat
 import androidx.core.telecom.CallsManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,11 +21,14 @@ import kotlinx.coroutines.launch
  * Liblinphone remains the media/signalling provider; Telecom owns system call
  * coordination and audio endpoint arbitration.
  */
+data class AudioEndpoint(val id: String, val name: String, val type: Int)
+
 class TelecomCallController(
     context: Context,
     private val onAnswerRequested: () -> Unit,
     private val onDisconnectRequested: () -> Unit,
-    private val onCallAdded: () -> Unit
+    private val onCallAdded: () -> Unit,
+    private val onAudioEndpointsChanged: (List<AudioEndpoint>, AudioEndpoint?) -> Unit
 ) {
     private val callsManager = CallsManager(context.applicationContext).apply {
         registerAppWithTelecom(CallsManager.CAPABILITY_BASELINE)
@@ -32,12 +36,16 @@ class TelecomCallController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var callJob: Job? = null
     private var actions: Channel<Action>? = null
+    private var latestEndpoints: List<AudioEndpoint> = emptyList()
+    private var currentEndpoint: AudioEndpoint? = null
+    private var latestFrameworkEndpoints: List<CallEndpointCompat> = emptyList()
 
     private sealed interface Action {
         data object Answer : Action
         data object Disconnect : Action
         data object Activate : Action
         data object RemoteEnded : Action
+        data class SelectEndpoint(val id: String) : Action
     }
 
     fun registerCall(displayName: String, address: String, incoming: Boolean) {
@@ -63,6 +71,23 @@ class TelecomCallController(
                     val callControl = this
                     onCallAdded()
                     scope.launch {
+                        callControl.availableEndpoints.collect { endpoints ->
+                            latestFrameworkEndpoints = endpoints
+                            latestEndpoints = endpoints.map {
+                                AudioEndpoint(it.identifier.toString(), it.name.toString(), it.type)
+                            }
+                            onAudioEndpointsChanged(latestEndpoints, currentEndpoint)
+                        }
+                    }
+                    scope.launch {
+                        callControl.currentCallEndpoint.collect { endpoint ->
+                            currentEndpoint = AudioEndpoint(
+                                endpoint.identifier.toString(), endpoint.name.toString(), endpoint.type
+                            )
+                            onAudioEndpointsChanged(latestEndpoints, currentEndpoint)
+                        }
+                    }
+                    scope.launch {
                         channel.consumeAsFlow().collect { action ->
                             when (action) {
                             Action.Answer -> {
@@ -80,6 +105,14 @@ class TelecomCallController(
                             }
                             Action.RemoteEnded -> {
                                 callControl.disconnect(DisconnectCause(DisconnectCause.REMOTE))
+                            }
+                            is Action.SelectEndpoint -> {
+                                val endpoint = latestEndpoints.firstOrNull { it.id == action.id }
+                                val target = endpoint?.let { selected ->
+                                    // Resolve the exact framework endpoint from the latest endpoint flow.
+                                    latestFrameworkEndpoints.firstOrNull { it.identifier.toString() == selected.id }
+                                }
+                                if (target != null) callControl.requestEndpointChange(target)
                             }
                         }
                     }
@@ -104,6 +137,9 @@ class TelecomCallController(
     fun markConnected() {
         actions?.trySend(Action.Activate)
     }
+
+    fun selectEndpoint(id: String): Boolean =
+        actions?.trySend(Action.SelectEndpoint(id))?.isSuccess == true
 
     fun markRemoteEnded() {
         actions?.trySend(Action.RemoteEnded)
