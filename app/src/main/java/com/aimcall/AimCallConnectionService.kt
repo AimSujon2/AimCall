@@ -78,6 +78,7 @@ class AimCallConnectionService : ConnectionService() {
     }
 
     private class AimCallConnection(private val owner: AimCallConnectionService) : Connection() {
+        private var finished = false
         override fun onAnswer() {
             owner.startService(Intent(owner, SipService::class.java).setAction(SipService.ACTION_EXTERNAL_ANSWER))
         }
@@ -98,11 +99,12 @@ class AimCallConnectionService : ConnectionService() {
         }
 
         fun markActive() {
-            if (!isDestroyed) setActive()
+            if (!finished) setActive()
         }
 
         fun finish(cause: DisconnectCause) {
-            if (isDestroyed) return
+            if (finished) return
+            finished = true
             setDisconnected(cause)
             destroy()
             if (activeConnection === this) activeConnection = null
