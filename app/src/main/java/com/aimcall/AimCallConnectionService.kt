@@ -3,6 +3,7 @@ package com.aimcall
 import android.content.Intent
 import android.os.Build
 import android.telecom.Connection
+import android.telecom.CallAudioState
 import android.telecom.ConnectionRequest
 import android.telecom.ConnectionService
 import android.telecom.DisconnectCause
@@ -84,6 +85,21 @@ class AimCallConnectionService : ConnectionService() {
                 owner.startService(Intent(owner, SipService::class.java).setAction(action))
             } catch (error: Exception) {
                 finish(DisconnectCause(DisconnectCause.ERROR, error.message ?: "Android could not deliver the call action to AimCall"))
+            }
+        }
+
+        override fun onCallAudioStateChanged(state: CallAudioState) {
+            super.onCallAudioStateChanged(state)
+            // Telecom owns the managed call's audio focus and mute state. Keep
+            // Liblinphone's live capture state synchronized with that state.
+            try {
+                owner.startService(
+                    Intent(owner, SipService::class.java)
+                        .setAction(SipService.ACTION_EXTERNAL_AUDIO_STATE)
+                        .putExtra(SipService.EXTRA_EXTERNAL_AUDIO_MUTED, state.isMuted)
+                )
+            } catch (_: Exception) {
+                // The SIP media callback also restores capture when streams start.
             }
         }
 
