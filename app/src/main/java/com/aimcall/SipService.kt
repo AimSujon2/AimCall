@@ -187,6 +187,13 @@ class SipService : Service() {
             ACTION_NOTIFICATION_ANSWER -> answerCall()
             ACTION_NOTIFICATION_HANGUP, ACTION_EXTERNAL_HANGUP -> declineOrHangUp()
             ACTION_EXTERNAL_ANSWER -> answerCall()
+            ACTION_EXTERNAL_AUDIO_STATE -> {
+                if (externalTelecomCall) {
+                    sipEngine.syncTelecomAudioState(
+                        intent.getBooleanExtra(EXTRA_EXTERNAL_AUDIO_MUTED, false)
+                    )
+                }
+            }
             ACTION_EXTERNAL_CALL -> intent.getStringExtra(EXTRA_EXTERNAL_DESTINATION)?.let(::handleExternalCall)
         }
         return START_STICKY
@@ -660,6 +667,8 @@ class SipService : Service() {
         const val ACTION_EXTERNAL_CALL = "com.aimcall.action.EXTERNAL_CALL"
         const val ACTION_EXTERNAL_HANGUP = "com.aimcall.action.EXTERNAL_HANGUP"
         const val ACTION_EXTERNAL_ANSWER = "com.aimcall.action.EXTERNAL_ANSWER"
+        const val ACTION_EXTERNAL_AUDIO_STATE = "com.aimcall.action.EXTERNAL_AUDIO_STATE"
+        const val EXTRA_EXTERNAL_AUDIO_MUTED = "com.aimcall.extra.EXTERNAL_AUDIO_MUTED"
         const val EXTRA_EXTERNAL_DESTINATION = "com.aimcall.extra.EXTERNAL_DESTINATION"
     }
 }
