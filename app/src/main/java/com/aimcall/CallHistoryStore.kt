@@ -78,6 +78,15 @@ class CallHistoryStore(context: Context) {
 
     @Synchronized
     fun add(entry: CallHistoryEntry) {
+        // Never overwrite an existing encrypted history blob that fails authentication.
+        val storedCiphertext = preferences.getString(KEY_ENCRYPTED_ENTRIES, null)
+        if (storedCiphertext != null) {
+            val readable = runCatching {
+                decodeEntries(decrypt(Base64.decode(storedCiphertext, Base64.NO_WRAP)))
+            }.getOrNull() ?: return
+            saveEntries((listOf(entry) + readable).take(MAX_ENTRIES))
+            return
+        }
         saveEntries((listOf(entry) + getAll()).take(MAX_ENTRIES))
     }
 
