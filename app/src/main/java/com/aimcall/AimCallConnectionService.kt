@@ -114,14 +114,14 @@ class AimCallConnectionService : ConnectionService() {
     companion object {
         @Volatile private var activeConnection: AimCallConnection? = null
 
-        fun onSipCallState(state: Call.State) {
+        fun onSipCallState(state: Call.State, message: String = "") {
             val connection = activeConnection ?: return
             when (state) {
                 Call.State.OutgoingInit, Call.State.OutgoingProgress, Call.State.OutgoingRinging -> connection.setDialing()
                 Call.State.StreamsRunning -> connection.markActive()
                 Call.State.End, Call.State.Released, Call.State.Error -> {
                     val code = if (state == Call.State.Error) DisconnectCause.ERROR else DisconnectCause.REMOTE
-                    connection.finish(DisconnectCause(code))
+                    connection.finish(DisconnectCause(code, message))
                 }
                 else -> Unit
             }
@@ -129,6 +129,10 @@ class AimCallConnectionService : ConnectionService() {
 
         fun failCall(message: String) {
             activeConnection?.finish(DisconnectCause(DisconnectCause.ERROR, message))
+        }
+
+        fun cancelCall() {
+            activeConnection?.finish(DisconnectCause(DisconnectCause.CANCELED, "Call cancelled"))
         }
     }
 }
