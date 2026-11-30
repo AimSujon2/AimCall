@@ -95,7 +95,7 @@ class SipEngine(
         }
     }
 
-    fun makeCall(destination: String) {
+    fun makeCall(destination: String, telecomManagedAudio: Boolean = false) {
         val sipCore = core ?: error("Connect the SIP account first")
         require(destination.isNotBlank()) { "Enter a phone number or SIP address" }
         check(account != null) { "SIP account is not ready" }
@@ -109,13 +109,17 @@ class SipEngine(
 
         // Build explicit bidirectional audio parameters and select the system's
         // current default microphone instead of relying on implicit SDK defaults.
-        sipCore.configureAudioSession()
+        // When Android Telecom owns this call, it controls audio focus and routing.
+        // Reconfiguring AudioManager here can steal the route and mute the SIP uplink.
+        if (!telecomManagedAudio) sipCore.configureAudioSession()
         sipCore.setMicEnabled(true)
         val callParams = sipCore.createCallParams(null)
             ?: error("Could not create call audio parameters")
         callParams.setAudioEnabled(true)
         callParams.setMicEnabled(true)
-        sipCore.defaultInputAudioDevice?.let { callParams.setInputAudioDevice(it) }
+        if (!telecomManagedAudio) {
+            sipCore.defaultInputAudioDevice?.let { callParams.setInputAudioDevice(it) }
+        }
 
         val call = sipCore.inviteAddressWithParams(address, callParams)
             ?: error("Could not start the call")
