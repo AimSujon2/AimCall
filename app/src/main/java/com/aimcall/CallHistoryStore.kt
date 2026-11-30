@@ -36,7 +36,7 @@ class CallHistoryStore(context: Context) {
     fun getAll(): List<CallHistoryEntry> {
         val encrypted = preferences.getString(KEY_ENCRYPTED_ENTRIES, null)
         if (encrypted != null) {
-            return runCatching { decodeEntries(decrypt(Base64.decode(encrypted, Base64.NO_WRAP))) }
+            return runCatching { decodeEntries(decrypt(Base64.decode(encrypted, Base64.NO_WRAP)).toString(Charsets.UTF_8)) }
                 .getOrDefault(emptyList())
         }
 
@@ -82,7 +82,7 @@ class CallHistoryStore(context: Context) {
         val storedCiphertext = preferences.getString(KEY_ENCRYPTED_ENTRIES, null)
         if (storedCiphertext != null) {
             val readable = runCatching {
-                decodeEntries(decrypt(Base64.decode(storedCiphertext, Base64.NO_WRAP)))
+                decodeEntries(decrypt(Base64.decode(storedCiphertext, Base64.NO_WRAP)).toString(Charsets.UTF_8))
             }.getOrNull() ?: return
             saveEntries((listOf(entry) + readable).take(MAX_ENTRIES))
             return
