@@ -51,7 +51,7 @@ class TelecomCallController(
 
     fun registerCall(displayName: String, address: String, incoming: Boolean) {
         if (callJob?.isActive == true) return
-        callObserverJobs.forEach(Job::cancel)
+        callObserverJobs.forEach { it.cancel() }
         callObserverJobs.clear()
         latestEndpoints = emptyList()
         latestFrameworkEndpoints = emptyList()
