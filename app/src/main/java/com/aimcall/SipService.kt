@@ -443,6 +443,12 @@ class SipService : Service() {
                     networkRecoveryRunnable?.let(mainHandler::removeCallbacks)
                     val recovery = Runnable {
                         networkRecoveryRunnable = null
+                        // A second network loss may happen while this delayed recovery is queued.
+                        // Do not rebuild the SIP Core unless Android still has an active network.
+                        if (manager.activeNetwork == null) {
+                            networkWasLost = true
+                            return@Runnable
+                        }
                         if (sipCallInProgress || pendingExternalDestination != null || externalTelecomCall) return@Runnable
                         val saved = sipAccountStore.load() ?: return@Runnable
                         lastRegistrationMessage = "Network restored. Reconnecting SIP account…"
@@ -479,8 +485,10 @@ class SipService : Service() {
     private fun scheduleRegistrationRetry(lastError: String) {
         if (registrationRetryCount >= REGISTRATION_RETRY_DELAYS_MS.size) return
         if (pendingExternalDestination != null || externalTelecomCall || sipCallInProgress) return
+        // Multiple Failed callbacks for one registration attempt must not consume
+        // the bounded retry budget or move the already scheduled retry forward.
+        if (registrationRetryRunnable != null) return
         val saved = sipAccountStore.load() ?: return
-        registrationRetryRunnable?.let(mainHandler::removeCallbacks)
         val delay = REGISTRATION_RETRY_DELAYS_MS[registrationRetryCount]
         registrationRetryCount += 1
         val retry = Runnable {
