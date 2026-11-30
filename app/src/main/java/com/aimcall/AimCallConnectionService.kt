@@ -7,10 +7,11 @@ import android.telecom.ConnectionRequest
 import android.telecom.ConnectionService
 import android.telecom.DisconnectCause
 import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
 import org.linphone.core.Call
 
-/** Handles outgoing calls routed to AimCall by Android's default dialer. */
+/** Bridges Android Telecom calls to the single active Linphone SIP call. */
 class AimCallConnectionService : ConnectionService() {
     override fun onCreateOutgoingConnection(
         connectionManagerPhoneAccount: PhoneAccountHandle?,
@@ -27,10 +28,13 @@ class AimCallConnectionService : ConnectionService() {
         if (destination.isBlank()) return Connection.createFailedConnection(
             DisconnectCause(DisconnectCause.ERROR, "Invalid phone number")
         )
+        if (activeConnection != null) return Connection.createFailedConnection(
+            DisconnectCause(DisconnectCause.BUSY, "Another AimCall call is already active")
+        )
 
         val connection = AimCallConnection(this)
-        connection.setAddress(address, android.telecom.TelecomManager.PRESENTATION_ALLOWED)
-        connection.setCallerDisplayName(destination, android.telecom.TelecomManager.PRESENTATION_ALLOWED)
+        connection.setAddress(address, TelecomManager.PRESENTATION_ALLOWED)
+        connection.setCallerDisplayName(destination, TelecomManager.PRESENTATION_ALLOWED)
         connection.setAudioModeIsVoip(true)
         connection.setInitializing()
         activeConnection = connection
@@ -51,7 +55,38 @@ class AimCallConnectionService : ConnectionService() {
         return connection
     }
 
+    override fun onCreateIncomingConnection(
+        connectionManagerPhoneAccount: PhoneAccountHandle?,
+        request: ConnectionRequest
+    ): Connection {
+        val address = request.address ?: return Connection.createFailedConnection(
+            DisconnectCause(DisconnectCause.ERROR, "Incoming caller address is unavailable")
+        )
+        if (activeConnection != null) return Connection.createFailedConnection(
+            DisconnectCause(DisconnectCause.BUSY, "AimCall is already handling a call")
+        )
+        val connection = AimCallConnection(this)
+        connection.setAddress(address, TelecomManager.PRESENTATION_ALLOWED)
+        connection.setCallerDisplayName(
+            address.schemeSpecificPart.substringBefore("@").ifBlank { "SIP caller" },
+            TelecomManager.PRESENTATION_ALLOWED
+        )
+        connection.setAudioModeIsVoip(true)
+        connection.setRinging()
+        activeConnection = connection
+        return connection
+    }
+
     private class AimCallConnection(private val owner: AimCallConnectionService) : Connection() {
+        override fun onAnswer() {
+            owner.startService(Intent(owner, SipService::class.java).setAction(SipService.ACTION_EXTERNAL_ANSWER))
+        }
+
+        override fun onReject() {
+            owner.startService(Intent(owner, SipService::class.java).setAction(SipService.ACTION_EXTERNAL_HANGUP))
+            finish(DisconnectCause(DisconnectCause.REJECTED))
+        }
+
         override fun onDisconnect() {
             owner.startService(Intent(owner, SipService::class.java).setAction(SipService.ACTION_EXTERNAL_HANGUP))
             finish(DisconnectCause(DisconnectCause.LOCAL))
@@ -62,7 +97,12 @@ class AimCallConnectionService : ConnectionService() {
             finish(DisconnectCause(DisconnectCause.CANCELED))
         }
 
+        fun markActive() {
+            if (!isDestroyed) setActive()
+        }
+
         fun finish(cause: DisconnectCause) {
+            if (isDestroyed) return
             setDisconnected(cause)
             destroy()
             if (activeConnection === this) activeConnection = null
@@ -76,10 +116,10 @@ class AimCallConnectionService : ConnectionService() {
             val connection = activeConnection ?: return
             when (state) {
                 Call.State.OutgoingInit, Call.State.OutgoingProgress, Call.State.OutgoingRinging -> connection.setDialing()
-                Call.State.StreamsRunning -> connection.setActive()
+                Call.State.StreamsRunning -> connection.markActive()
                 Call.State.End, Call.State.Released, Call.State.Error -> {
-                    val cause = if (state == Call.State.Error) DisconnectCause.ERROR else DisconnectCause.REMOTE
-                    connection.finish(DisconnectCause(cause))
+                    val code = if (state == Call.State.Error) DisconnectCause.ERROR else DisconnectCause.REMOTE
+                    connection.finish(DisconnectCause(code))
                 }
                 else -> Unit
             }
