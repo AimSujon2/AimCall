@@ -53,6 +53,7 @@ class SipService : Service() {
     private var incomingCall = false
     private var externalTelecomCall = false
     private var pendingExternalDestination: String? = null
+    private var pendingExternalTimeout: Runnable? = null
     private var callWakeLock: PowerManager.WakeLock? = null
     private lateinit var telecomController: TelecomCallController
 
@@ -88,7 +89,17 @@ class SipService : Service() {
                             activeCallAnswered = false
                             activeCallRecorded = false
                             val address = call?.remoteAddress?.asStringUriOnly() ?: "sip:unknown@aimcall.local"
-                            telecomController.registerCall("Incoming call", address, true)
+                            externalTelecomCall = true
+                            startCallForeground()
+                            runCatching {
+                                SipPhoneAccountManager.register(applicationContext)
+                                SipPhoneAccountManager.addIncomingCall(applicationContext, address)
+                            }.onFailure {
+                                // Keep the in-app call UI as a fallback if the OEM Telecom
+                                // implementation refuses the system incoming-call surface.
+                                externalTelecomCall = false
+                                telecomController.registerCall("Incoming call", address, true)
+                            }
                         }
                         Call.State.OutgoingInit -> {
                             incomingCall = false
@@ -146,6 +157,7 @@ class SipService : Service() {
         when (intent?.action) {
             ACTION_NOTIFICATION_ANSWER -> answerCall()
             ACTION_NOTIFICATION_HANGUP, ACTION_EXTERNAL_HANGUP -> declineOrHangUp()
+            ACTION_EXTERNAL_ANSWER -> answerCall()
             ACTION_EXTERNAL_CALL -> intent.getStringExtra(EXTRA_EXTERNAL_DESTINATION)?.let(::handleExternalCall)
         }
         return START_STICKY
@@ -218,7 +230,21 @@ class SipService : Service() {
                 RegistrationState.Ok -> sipEngine.makeCall(destination, telecomManagedAudio = true)
                 RegistrationState.Failed, RegistrationState.Cleared ->
                     error(lastRegistrationMessage.ifBlank { "SIP account registration failed" })
-                else -> pendingExternalDestination = destination
+                else -> {
+                    pendingExternalDestination = destination
+                    pendingExternalTimeout?.let(mainHandler::removeCallbacks)
+                    val timeout = Runnable {
+                        if (pendingExternalDestination == destination) {
+                            pendingExternalDestination = null
+                            pendingExternalTimeout = null
+                            externalTelecomCall = false
+                            stopCallForeground()
+                            AimCallConnectionService.failCall("SIP registration timed out. Check your internet connection and SIP account.")
+                        }
+                    }
+                    pendingExternalTimeout = timeout
+                    mainHandler.postDelayed(timeout, EXTERNAL_REGISTRATION_TIMEOUT_MS)
+                }
             }
         } catch (error: Exception) {
             pendingExternalDestination = null
@@ -233,6 +259,8 @@ class SipService : Service() {
         when (state) {
             RegistrationState.Ok -> {
                 pendingExternalDestination = null
+                pendingExternalTimeout?.let(mainHandler::removeCallbacks)
+                pendingExternalTimeout = null
                 runCatching { sipEngine.makeCall(destination, telecomManagedAudio = true) }.onFailure { error ->
                     externalTelecomCall = false
                     stopCallForeground()
@@ -241,6 +269,8 @@ class SipService : Service() {
             }
             RegistrationState.Failed, RegistrationState.Cleared -> {
                 pendingExternalDestination = null
+                pendingExternalTimeout?.let(mainHandler::removeCallbacks)
+                pendingExternalTimeout = null
                 externalTelecomCall = false
                 stopCallForeground()
                 AimCallConnectionService.failCall(message.ifBlank { "SIP account registration failed" })
@@ -249,11 +279,28 @@ class SipService : Service() {
         }
     }
     fun answerCall() {
+        if (externalTelecomCall) {
+            runCatching { sipEngine.answerCall() }.onFailure { error ->
+                AimCallConnectionService.failCall(error.message ?: "Could not answer SIP call")
+            }
+            return
+        }
         if (!::telecomController.isInitialized || !telecomController.answerFromUi()) sipEngine.answerCall()
     }
     fun declineOrHangUp() {
-        // An external ConnectionService call is not registered with the in-app
-        // CallsManager. Always terminate the Linphone call directly in this path.
+        // A pending external call must be cancelled before registration completes,
+        // otherwise a late REGISTER success could unexpectedly place the call.
+        if (pendingExternalDestination != null) {
+            pendingExternalDestination = null
+            pendingExternalTimeout?.let(mainHandler::removeCallbacks)
+            pendingExternalTimeout = null
+            externalTelecomCall = false
+            stopCallForeground()
+            AimCallConnectionService.failCall("Call cancelled")
+            return
+        }
+        // External ConnectionService calls are not registered with the in-app
+        // CallsManager, so terminate the Linphone call directly.
         if (externalTelecomCall) {
             sipEngine.declineOrHangUp()
             return
@@ -279,6 +326,8 @@ class SipService : Service() {
         sipEngine.unregister()
         lastRegistrationState = null
         pendingExternalDestination = null
+        pendingExternalTimeout?.let(mainHandler::removeCallbacks)
+        pendingExternalTimeout = null
         externalTelecomCall = false
         stopCallForeground()
     }
@@ -407,10 +456,12 @@ class SipService : Service() {
     companion object {
         private const val CHANNEL_ID = "aimcall_active_call"
         private const val NOTIFICATION_ID = 4102
+        private const val EXTERNAL_REGISTRATION_TIMEOUT_MS = 30_000L
         private const val ACTION_NOTIFICATION_HANGUP = "com.aimcall.action.NOTIFICATION_HANGUP"
         private const val ACTION_NOTIFICATION_ANSWER = "com.aimcall.action.NOTIFICATION_ANSWER"
         const val ACTION_EXTERNAL_CALL = "com.aimcall.action.EXTERNAL_CALL"
         const val ACTION_EXTERNAL_HANGUP = "com.aimcall.action.EXTERNAL_HANGUP"
+        const val ACTION_EXTERNAL_ANSWER = "com.aimcall.action.EXTERNAL_ANSWER"
         const val EXTRA_EXTERNAL_DESTINATION = "com.aimcall.extra.EXTERNAL_DESTINATION"
     }
 }
