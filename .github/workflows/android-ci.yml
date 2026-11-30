@@ -28,13 +28,19 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build debug APK and compile instrumentation tests
-        run: gradle --no-daemon :app:assembleDebug :app:compileDebugAndroidTestKotlin
+      - name: Build debug APK, optimized ABI-split release APKs, and compile instrumentation tests
+        run: gradle --no-daemon :app:assembleDebug :app:assembleRelease :app:compileDebugAndroidTestKotlin
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: aimcall-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Upload optimized release APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: aimcall-optimized-release-apks
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
   instrumentation-tests:
