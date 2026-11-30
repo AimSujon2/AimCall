@@ -232,6 +232,18 @@ class SipService : Service() {
         sipEngine.register(username, password, domain, port)
     }
 
+    fun reconnectSavedAccount() {
+        check(!sipCallInProgress && !externalTelecomCall) { "End the active call before reconnecting" }
+        val saved = sipAccountStore.load() ?: error("No saved SIP account is available. Enter your SIP details and connect first.")
+        cancelRegistrationRetry(resetAttempts = true)
+        networkRecoveryRunnable?.let(mainHandler::removeCallbacks)
+        networkRecoveryRunnable = null
+        lastRegistrationState = RegistrationState.Progress
+        lastRegistrationMessage = "Manually reconnecting to your SIP provider…"
+        registrationCallback?.invoke(RegistrationState.Progress, lastRegistrationMessage)
+        sipEngine.register(saved.username, saved.password, saved.domain, saved.port)
+    }
+
     fun makeCall(destination: String) = sipEngine.makeCall(destination, telecomManagedAudio = false)
 
     private fun handleExternalCall(destination: String) {
