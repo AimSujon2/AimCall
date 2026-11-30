@@ -28,7 +28,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build debug APK
+      - name: Build debug APK and compile instrumentation tests
         run: gradle --no-daemon :app:assembleDebug :app:compileDebugAndroidTestKotlin
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
@@ -36,3 +36,27 @@ jobs:
           name: aimcall-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+  instrumentation-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Run Call History tests on Android Emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: gradle --no-daemon :app:connectedDebugAndroidTest
