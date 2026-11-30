@@ -147,3 +147,7 @@ CI compilation does not validate the above runtime behaviors. Incoming SIP deliv
 ### Stale network recovery cancellation
 - Manual SIP registration/reconnection, account unregister, and account removal now cancel any delayed network-recovery runnable and clear the stale network-loss flag.
 - This prevents a delayed automatic recovery from replacing a newer manually-created SIP Core/session.
+
+### Registration retry and network recovery guards
+- Delayed network recovery now rechecks that Android still has an active network before rebuilding the SIP Core; a renewed outage leaves recovery eligible for the next availability callback.
+- Duplicate registration failure callbacks no longer consume multiple entries in the bounded retry budget while a retry is already queued.
