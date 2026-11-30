@@ -127,10 +127,10 @@ class SipEngine(
         activeCall = call
     }
 
-    fun answerCall() {
+    fun answerCall(telecomManagedAudio: Boolean = false) {
         val sipCore = core ?: error("Connect the SIP account first")
         val call = activeCall ?: sipCore.currentCall ?: error("No incoming call")
-        sipCore.configureAudioSession()
+        if (!telecomManagedAudio) sipCore.configureAudioSession()
         sipCore.setMicEnabled(true)
         check(call.accept() == 0) { "Could not answer the call" }
         call.setMicrophoneMuted(false)
