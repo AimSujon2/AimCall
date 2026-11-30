@@ -347,7 +347,10 @@ class SipService : Service() {
             }
             return
         }
-        if (!::telecomController.isInitialized || !telecomController.answerFromUi()) sipEngine.answerCall()
+        if (!::telecomController.isInitialized || !telecomController.answerFromUi()) {
+            // Keep the fallback on the same Telecom-owned audio path as the normal in-app answer.
+            sipEngine.answerCall(telecomManagedAudio = true)
+        }
     }
     fun declineOrHangUp() {
         // A pending external call must be cancelled before registration completes,
