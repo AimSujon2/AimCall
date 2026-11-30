@@ -197,7 +197,7 @@ class SipService : Service() {
         sipEngine.register(username, password, domain, port)
     }
 
-    fun makeCall(destination: String) = sipEngine.makeCall(destination)
+    fun makeCall(destination: String) = sipEngine.makeCall(destination, telecomManagedAudio = false)
 
     private fun handleExternalCall(destination: String) {
         if (destination.isBlank()) {
@@ -215,7 +215,7 @@ class SipService : Service() {
             }
             startCallForeground()
             when (lastRegistrationState) {
-                RegistrationState.Ok -> sipEngine.makeCall(destination)
+                RegistrationState.Ok -> sipEngine.makeCall(destination, telecomManagedAudio = true)
                 RegistrationState.Failed, RegistrationState.Cleared ->
                     error(lastRegistrationMessage.ifBlank { "SIP account registration failed" })
                 else -> pendingExternalDestination = destination
@@ -233,7 +233,7 @@ class SipService : Service() {
         when (state) {
             RegistrationState.Ok -> {
                 pendingExternalDestination = null
-                runCatching { sipEngine.makeCall(destination) }.onFailure { error ->
+                runCatching { sipEngine.makeCall(destination, telecomManagedAudio = true) }.onFailure { error ->
                     externalTelecomCall = false
                     stopCallForeground()
                     AimCallConnectionService.failCall(error.message ?: "SIP call could not be started")
@@ -252,6 +252,12 @@ class SipService : Service() {
         if (!::telecomController.isInitialized || !telecomController.answerFromUi()) sipEngine.answerCall()
     }
     fun declineOrHangUp() {
+        // An external ConnectionService call is not registered with the in-app
+        // CallsManager. Always terminate the Linphone call directly in this path.
+        if (externalTelecomCall) {
+            sipEngine.declineOrHangUp()
+            return
+        }
         if (!::telecomController.isInitialized || !telecomController.disconnectFromUi()) sipEngine.declineOrHangUp()
     }
     fun setMuted(muted: Boolean) = sipEngine.setMuted(muted)
