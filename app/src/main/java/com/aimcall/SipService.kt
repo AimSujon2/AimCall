@@ -225,6 +225,9 @@ class SipService : Service() {
     }
 
     fun register(username: String, password: String, domain: String, port: Int) {
+        // SipEngine.register() replaces the existing Linphone Core. Never allow
+        // that operation to tear down an established or pending call.
+        requireNoActiveCallForAccountChange()
         cancelRegistrationRetry(resetAttempts = true)
         require(username.isNotBlank() && password.isNotBlank() && domain.isNotBlank()) {
             "SIP username, password and server are required"
