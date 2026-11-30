@@ -168,9 +168,13 @@ class SipService : Service() {
         )
         // Restore the last account only after the SIP engine and callbacks are ready.
         sipAccountStore.load()?.let { account ->
-            runCatching {
+            lastRegistrationState = RegistrationState.Progress
+            lastRegistrationMessage = "Restoring saved SIP account…"
+            try {
                 SipPhoneAccountManager.register(applicationContext)
                 sipEngine.register(account.username, account.password, account.domain, account.port)
+            } catch (error: Exception) {
+                reportRegistrationStartFailure(error, "Could not restore saved SIP account")
             }
         }
     }
@@ -227,9 +231,22 @@ class SipService : Service() {
         }
         require(port in 1..65535) { "SIP port must be between 1 and 65535" }
         sipAccountStore.save(SipAccount(username, password, domain, port))
-        SipPhoneAccountManager.register(applicationContext)
-        lastRegistrationState = null
-        sipEngine.register(username, password, domain, port)
+        lastRegistrationState = RegistrationState.Progress
+        lastRegistrationMessage = "Connecting securely to your SIP provider…"
+        registrationCallback?.invoke(RegistrationState.Progress, lastRegistrationMessage)
+        try {
+            SipPhoneAccountManager.register(applicationContext)
+            sipEngine.register(username, password, domain, port)
+        } catch (error: Exception) {
+            reportRegistrationStartFailure(error, "Could not start SIP registration")
+        }
+    }
+
+    private fun reportRegistrationStartFailure(error: Exception, fallback: String) {
+        lastRegistrationState = RegistrationState.Failed
+        lastRegistrationMessage = error.message ?: fallback
+        registrationCallback?.invoke(RegistrationState.Failed, lastRegistrationMessage)
+        scheduleRegistrationRetry(lastRegistrationMessage)
     }
 
     fun reconnectSavedAccount() {
@@ -241,7 +258,11 @@ class SipService : Service() {
         lastRegistrationState = RegistrationState.Progress
         lastRegistrationMessage = "Manually reconnecting to your SIP provider…"
         registrationCallback?.invoke(RegistrationState.Progress, lastRegistrationMessage)
-        sipEngine.register(saved.username, saved.password, saved.domain, saved.port)
+        try {
+            sipEngine.register(saved.username, saved.password, saved.domain, saved.port)
+        } catch (error: Exception) {
+            reportRegistrationStartFailure(error, "Could not reconnect SIP account")
+        }
     }
 
     fun makeCall(destination: String) = sipEngine.makeCall(destination, telecomManagedAudio = false)
