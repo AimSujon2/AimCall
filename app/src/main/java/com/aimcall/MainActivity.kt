@@ -679,7 +679,7 @@ private fun AimCallScreen(
                             Text("Recent calls", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("${callHistory.size} / 50", color = TextSecondary, fontSize = 11.sp)
+                            Text("${callHistory.size} / 200", color = TextSecondary, fontSize = 11.sp)
                             if (callHistory.isNotEmpty()) {
                                 TextButtonLabel("EXPORT") { onExportCallHistory() }
                                 TextButtonLabel("CLEAR") { showClearHistoryConfirmation = true }
@@ -909,13 +909,56 @@ private fun AimCallScreen(
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = SurfaceColor)
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                    Text("PRIVACY & DATA", color = TextSecondary, fontSize = 10.sp, letterSpacing = 1.7.sp, fontWeight = FontWeight.Bold)
+                    Text("Your data stays on this device", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text("SIP account credentials and recent call records are encrypted using AES-256-GCM with keys protected by Android Keystore.", color = TextSecondary, fontSize = 11.sp)
+                    Text("AimCall keeps up to 200 recent call records locally. Call history is shared only when you choose Export. Clearing data cannot remove records already exported or shared outside the app.", color = TextSecondary, fontSize = 11.sp)
+                    androidx.compose.material3.HorizontalDivider(color = Color(0xFF26364B))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Call history", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${callHistory.size} saved records", color = TextSecondary, fontSize = 10.sp)
+                        }
+                        androidx.compose.material3.TextButton(
+                            onClick = { showClearHistoryConfirmation = true },
+                            enabled = callHistory.isNotEmpty()
+                        ) { Text("CLEAR", color = if (callHistory.isNotEmpty()) Danger else TextSecondary, fontWeight = FontWeight.Bold) }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Saved SIP account", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Remove encrypted login details from this device", color = TextSecondary, fontSize = 10.sp)
+                        }
+                        androidx.compose.material3.TextButton(
+                            onClick = { showForgetAccountConfirmation = true },
+                            enabled = !activeCall && registrationStatus != "REGISTERING"
+                        ) { Text("FORGET", color = if (!activeCall && registrationStatus != "REGISTERING") Danger else TextSecondary, fontWeight = FontWeight.Bold) }
+                    }
+                    Text("Note: exported files, screenshots and data held by your SIP provider are outside AimCall's local data controls.", color = TextSecondary, fontSize = 9.sp)
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = SurfaceRaised)
             ) {
                 Column(modifier = Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("CURRENT NETWORK PROFILE", color = TextSecondary, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
                     Text("UDP  •  60-second registration  •  STUN enabled", color = TextPrimary, fontSize = 12.sp)
-                    Text("SIP credentials are encrypted with Android Keystore and saved on this device. The configured SIP port has not yet been confirmed by the provider.", color = TextSecondary, fontSize = 10.sp)
+                    Text("The configured SIP port has not yet been confirmed by the provider.", color = TextSecondary, fontSize = 10.sp)
                 }
             }
             Text("AimCall • Built for clear, reliable SIP conversations", color = TextSecondary, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp))
