@@ -122,3 +122,11 @@ CI compilation does not validate the above runtime behaviors. Incoming SIP deliv
 - Manual reconnect cancels any pending automatic retry and network-recovery callback before starting a fresh registration attempt.
 - The Connect button is disabled while registration is in progress to reduce duplicate registration requests.
 - This improves user feedback and control, but it does not prove that the provider accepts a new registration or that network recovery works on the target device.
+
+
+## SIP registration startup error reporting (2026-11-30)
+
+- Saved-account restoration now exposes an explicit registration-in-progress state and preserves startup exceptions as a user-visible Failed state.
+- Manual Connect and Reconnect also catch synchronous SIP Core / PhoneAccount startup failures inside the service, publish the failure to the UI, and schedule the existing bounded retry when safe.
+- This prevents the service from remaining in a stale or ambiguous state when registration fails before Linphone emits an account-state callback.
+- CI compilation does not establish successful provider registration; verify with the configured SIP account on the target phone.
