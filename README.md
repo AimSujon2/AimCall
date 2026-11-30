@@ -9,6 +9,8 @@ AimCall is an Android SIP softphone built with Kotlin, Jetpack Compose, and the 
 - SIP engine lifecycle managed by a started/bound Android service.
 - Incoming and outgoing audio calls, answer/end, microphone mute/unmute, and DTMF.
 - AndroidX Core-Telecom integration and audio endpoint selection.
+- Android managed `PhoneAccount` and `ConnectionService` for outgoing and incoming calls through the system dialer (OEM/device validation pending).
+- External Telecom calls use Telecom-owned audio routing; registration wait has a timeout and cancellation path.
 - Active-call foreground notification with call actions and a partial wake lock.
 - Scrollable dark Compose UI with human-readable call states and call duration.
 - Persistent call history (up to 50 records), search, filters, sorting, summary counts, redial, copy, per-entry delete, clear-all, and CSV sharing.
@@ -38,4 +40,4 @@ The Liblinphone Android SDK used by this project is documented as GPLv3. Review 
 
 After saving a SIP account, AimCall registers **AimCall (SIP)** as an Android Telecom calling account. Enable it in Android Settings under **Calling accounts** (the menu name varies by device). Then choose AimCall (SIP) when the default Phone app offers a calling-account selector. The system Phone app and OEM decide whether to show a per-call picker or remember a preferred account.
 
-AimCall does not replace the default dialer. Microphone permission must already be granted and the SIP account must be registered. This first integration handles outgoing calls; incoming SIP calls continue through AimCall's existing call UI. Device validation is required because account visibility and picker behavior vary by OEM.
+AimCall does not replace the default dialer. Microphone permission must already be granted and the SIP account must be registered. AimCall also submits incoming SIP calls to Android Telecom for the system incoming-call UI. If the device/OEM rejects that surface, the app falls back to its in-app call UI. Device validation is required because account visibility, incoming-call presentation, audio routing, and picker behavior vary by OEM.
