@@ -143,3 +143,7 @@ CI compilation does not validate the above runtime behaviors. Incoming SIP deliv
 
 - SIP outgoing call creation now checks the Linphone Core's live call state and rejects a second outgoing call while another call is active. This protects the single-call service/Telecom bridge from overlapping in-app and Android-dialer requests.
 - The guard is a local safety check only; validate rapid repeated taps, simultaneous in-app and stock-dialer call attempts, and recovery after remote/local hang-up on the target device.
+
+### Stale network recovery cancellation
+- Manual SIP registration/reconnection, account unregister, and account removal now cancel any delayed network-recovery runnable and clear the stale network-loss flag.
+- This prevents a delayed automatic recovery from replacing a newer manually-created SIP Core/session.
