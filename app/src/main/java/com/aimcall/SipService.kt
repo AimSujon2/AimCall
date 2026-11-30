@@ -389,8 +389,9 @@ class SipService : Service() {
                 mainHandler.post {
                     if (manager.activeNetwork == null) {
                         networkWasLost = true
+                        lastRegistrationState = RegistrationState.Failed
                         lastRegistrationMessage = "Network disconnected. Waiting for internet connection…"
-                        registrationCallback?.invoke(lastRegistrationState ?: RegistrationState.Failed, lastRegistrationMessage)
+                        registrationCallback?.invoke(RegistrationState.Failed, lastRegistrationMessage)
                     }
                 }
             }
