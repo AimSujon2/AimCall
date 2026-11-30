@@ -90,8 +90,9 @@ class SipService : Service() {
                             activeCallRecorded = false
                             val address = call?.remoteAddress?.asStringUriOnly() ?: "sip:unknown@aimcall.local"
                             externalTelecomCall = true
-                            startCallForeground()
+                            val foregroundReady = startCallForeground()
                             runCatching {
+                                check(foregroundReady) { "Android did not allow AimCall to start its call foreground service" }
                                 SipPhoneAccountManager.register(applicationContext)
                                 SipPhoneAccountManager.addIncomingCall(applicationContext, address)
                             }.onFailure {
@@ -128,6 +129,8 @@ class SipService : Service() {
                             AimCallConnectionService.onSipCallState(state)
                             externalTelecomCall = false
                             pendingExternalDestination = null
+                            pendingExternalTimeout?.let(mainHandler::removeCallbacks)
+                            pendingExternalTimeout = null
                             stopCallForeground()
                         }
                         else -> Unit
@@ -139,7 +142,7 @@ class SipService : Service() {
             applicationContext,
             onAnswerRequested = { runCatching { sipEngine.answerCall() } },
             onDisconnectRequested = { runCatching { sipEngine.declineOrHangUp() } },
-            onCallAdded = { startCallForeground() },
+            onCallAdded = { startCallForeground(); Unit },
             onAudioEndpointsChanged = { endpoints, current ->
                 mainHandler.post { audioEndpointsCallback?.invoke(endpoints, current) }
             }
@@ -225,7 +228,7 @@ class SipService : Service() {
                 lastRegistrationState = null
                 sipEngine.register(saved.username, saved.password, saved.domain, saved.port)
             }
-            startCallForeground()
+            check(startCallForeground()) { "Android blocked the call service. Open AimCall once and allow microphone/call permissions." }
             when (lastRegistrationState) {
                 RegistrationState.Ok -> sipEngine.makeCall(destination, telecomManagedAudio = true)
                 RegistrationState.Failed, RegistrationState.Cleared ->
@@ -337,13 +340,15 @@ class SipService : Service() {
         sipAccountStore.clear()
         SipPhoneAccountManager.unregister(applicationContext)
         pendingExternalDestination = null
+        pendingExternalTimeout?.let(mainHandler::removeCallbacks)
+        pendingExternalTimeout = null
         externalTelecomCall = false
         lastRegistrationState = null
         stopCallForeground()
     }
 
-    private fun startCallForeground() {
-        if (callForeground) return
+    private fun startCallForeground(): Boolean {
+        if (callForeground) return true
         val notification = buildCallNotification()
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -365,12 +370,14 @@ class SipService : Service() {
             callWakeLock?.let { lock ->
                 if (!lock.isHeld) lock.acquire(4 * 60 * 60 * 1000L)
             }
+            return true
         } catch (_: SecurityException) {
             // A microphone FGS can only be promoted while the app meets Android's
             // while-in-use permission rules. The call remains managed by this service.
         } catch (_: IllegalStateException) {
             // Android may reject promotion if the service was started from background.
         }
+        return false
     }
 
     private fun updateCallNotification() {
@@ -442,6 +449,8 @@ class SipService : Service() {
     }
 
     override fun onDestroy() {
+        pendingExternalTimeout?.let(mainHandler::removeCallbacks)
+        pendingExternalTimeout = null
         registrationCallback = null
         callCallback = null
         audioEndpointsCallback = null
