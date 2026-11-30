@@ -83,3 +83,25 @@ Build #82 is a successful **debug** build. It is not yet a final release APK. Th
 - External outgoing calls are bridged to the existing Linphone engine; Telecom connection state follows SIP dialing, connected, and terminal states. The duplicate Core-Telecom call surface is suppressed for externally initiated calls.
 - The user must enable **AimCall (SIP)** in Android Calling accounts settings. Account-picker availability and presentation depend on the OEM dialer.
 - First implementation requires validation on the target POCO: account visibility/selection, stock Phone app outgoing calls, microphone permission, cancellation, and teardown. This does not replace the default dialer or yet expose incoming SIP calls as system incoming calls.
+
+
+## Follow-up Telecom implementation (2026-11-30)
+
+Implemented in source; physical-device validation is still pending:
+
+- Added `ConnectionService.onCreateIncomingConnection` and a system incoming-call request through `TelecomManager.addNewIncomingCall`.
+- System Answer, Reject, Disconnect, and Abort actions are bridged to the Linphone SIP call. SIP media-connected and terminal states update the Telecom connection.
+- External outgoing and incoming calls avoid reconfiguring Linphone's AudioManager session while Android Telecom owns call audio routing.
+- External SIP registration wait now has a 30-second timeout. Cancelling during registration clears the pending destination so a late REGISTER success should not place an unexpected call.
+- Foreground-service promotion failures are no longer silently treated as success for an external outgoing call; the Telecom connection receives an error instead. Incoming calls retain the in-app Telecom fallback if system incoming-call setup fails.
+- Cleaned up pending registration timeout callbacks on call termination, account reset, and service destruction.
+
+### Validation still required on POCO X4 Pro
+
+1. Place a call from the stock Phone dialer using AimCall (SIP); verify remote microphone audio.
+2. Confirm call progress, answer, remote hang-up, local hang-up, and cancellation while SIP registration is pending.
+3. Receive an incoming SIP call and verify Android system incoming UI, answer/reject, and two-way audio.
+4. Test screen-off, speaker/earpiece, Bluetooth, Wi-Fi/mobile-data changes, and 5+ minute call stability.
+5. Test failed registration, no network, foreground-service restrictions, and OEM Telecom fallback.
+
+CI compilation does not validate the above runtime behaviors. Incoming SIP delivery after process death still depends on provider-supported push/wake-up and is not guaranteed.
