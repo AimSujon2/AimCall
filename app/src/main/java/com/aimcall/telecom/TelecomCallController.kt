@@ -35,6 +35,7 @@ class TelecomCallController(
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var callJob: Job? = null
+    private val callObserverJobs = mutableListOf<Job>()
     private var actions: Channel<Action>? = null
     private var latestEndpoints: List<AudioEndpoint> = emptyList()
     private var currentEndpoint: AudioEndpoint? = null
@@ -50,6 +51,11 @@ class TelecomCallController(
 
     fun registerCall(displayName: String, address: String, incoming: Boolean) {
         if (callJob?.isActive == true) return
+        callObserverJobs.forEach(Job::cancel)
+        callObserverJobs.clear()
+        latestEndpoints = emptyList()
+        latestFrameworkEndpoints = emptyList()
+        currentEndpoint = null
         val channel = Channel<Action>(Channel.UNLIMITED)
         actions = channel
         val attributes = CallAttributesCompat(
@@ -70,7 +76,7 @@ class TelecomCallController(
                 ) {
                     val callControl = this
                     onCallAdded()
-                    scope.launch {
+                    callObserverJobs += scope.launch {
                         callControl.availableEndpoints.collect { endpoints ->
                             latestFrameworkEndpoints = endpoints
                             latestEndpoints = endpoints.map {
@@ -79,7 +85,7 @@ class TelecomCallController(
                             onAudioEndpointsChanged(latestEndpoints, currentEndpoint)
                         }
                     }
-                    scope.launch {
+                    callObserverJobs += scope.launch {
                         callControl.currentCallEndpoint.collect { endpoint ->
                             currentEndpoint = AudioEndpoint(
                                 endpoint.identifier.toString(), endpoint.name.toString(), endpoint.type
@@ -87,7 +93,7 @@ class TelecomCallController(
                             onAudioEndpointsChanged(latestEndpoints, currentEndpoint)
                         }
                     }
-                    scope.launch {
+                    callObserverJobs += scope.launch {
                         channel.consumeAsFlow().collect { action ->
                             when (action) {
                             Action.Answer -> {
@@ -121,6 +127,12 @@ class TelecomCallController(
             } catch (_: Exception) {
                 // SIP remains authoritative if the system Telecom service rejects a call.
             } finally {
+                callObserverJobs.forEach(Job::cancel)
+                callObserverJobs.clear()
+                latestEndpoints = emptyList()
+                latestFrameworkEndpoints = emptyList()
+                currentEndpoint = null
+                onAudioEndpointsChanged(emptyList(), null)
                 channel.close()
                 if (actions === channel) actions = null
                 callJob = null
@@ -146,6 +158,8 @@ class TelecomCallController(
     }
 
     fun close() {
+        callObserverJobs.forEach(Job::cancel)
+        callObserverJobs.clear()
         actions?.close()
         scope.coroutineContext[Job]?.cancel()
     }
