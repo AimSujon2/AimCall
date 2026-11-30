@@ -283,7 +283,7 @@ class SipService : Service() {
     }
     fun answerCall() {
         if (externalTelecomCall) {
-            runCatching { sipEngine.answerCall() }.onFailure { error ->
+            runCatching { sipEngine.answerCall(telecomManagedAudio = true) }.onFailure { error ->
                 AimCallConnectionService.failCall(error.message ?: "Could not answer SIP call")
             }
             return
