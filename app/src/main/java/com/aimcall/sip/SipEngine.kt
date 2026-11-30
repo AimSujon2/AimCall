@@ -118,12 +118,14 @@ class SipEngine(
             ?: error("Could not create call audio parameters")
         callParams.setAudioEnabled(true)
         callParams.setMicEnabled(true)
-        if (!telecomManagedAudio) {
-            sipCore.defaultInputAudioDevice?.let { callParams.setInputAudioDevice(it) }
-        }
+        // Always bind the SIP uplink to Linphone's current Android microphone
+        // device. Telecom-managed ConnectionService calls still need an explicit
+        // capture device; Telecom owns routing/focus, not Linphone's media source.
+        sipCore.defaultInputAudioDevice?.let { callParams.setInputAudioDevice(it) }
 
         val call = sipCore.inviteAddressWithParams(address, callParams)
             ?: error("Could not start the call")
+        sipCore.defaultInputAudioDevice?.let { call.setInputAudioDevice(it) }
         call.setMicrophoneMuted(false)
         activeCall = call
     }
@@ -132,6 +134,9 @@ class SipEngine(
         val sipCore = core ?: error("Connect the SIP account first")
         val call = activeCall ?: sipCore.currentCall ?: error("No incoming call")
         if (!telecomManagedAudio) sipCore.configureAudioSession()
+        // Incoming Telecom-managed calls also need an explicit Linphone capture
+        // device. Do not change AudioManager routing when Telecom owns the call.
+        sipCore.defaultInputAudioDevice?.let { call.setInputAudioDevice(it) }
         sipCore.setMicEnabled(true)
         check(call.accept() == 0) { "Could not answer the call" }
         call.setMicrophoneMuted(false)
