@@ -161,3 +161,13 @@ In-app calls are registered through `TelecomCallController`, so Android Telecom 
 `SipService` now also asserts `sipCallInProgress = true` on `Call.State.StreamsRunning`. This is an idempotent safeguard: confirmed media activity remains protected from reconnect/account-change operations even if an earlier call-init callback was missed or delivered out of order. Terminal SIP states still clear the flag.
 
 The in-app answer fallback also explicitly uses `telecomManagedAudio = true`. If the CallsManager action channel is unavailable and the service falls back to answering directly through Liblinphone, it must not reconfigure the audio session behind Android Telecom's back.
+
+## Security and privacy hardening (2026-11-30)
+
+- Removed the unused `READ_CONTACTS` permission from the Android manifest. Contacts access should be requested only when a contacts feature is implemented and needs it.
+- Increased the call-history retention limit from 50 to 200 entries.
+- Call history is now encrypted with AES-256-GCM using a non-exportable Android Keystore key; the SharedPreferences value stores Base64 ciphertext rather than readable call addresses and metadata.
+- Added a first-access migration from the previous plaintext `entries` preference. The encrypted value is committed before the legacy plaintext key is removed, so a failed migration leaves the old records in place.
+- Encrypted data that fails authentication is retained rather than automatically deleted. New call records are not allowed to overwrite an unreadable encrypted history blob.
+- Explicit Clear History removes both the encrypted history and any legacy plaintext key. The Keystore key remains installed for future history use.
+- CI compilation is still required for these changes. Migration, tamper handling, 200-entry retention, and clear/delete behavior require automated or device-level tests before release sign-off.
