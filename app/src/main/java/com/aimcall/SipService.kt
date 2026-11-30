@@ -76,10 +76,11 @@ class SipService : Service() {
                     lastRegistrationState = state
                     lastRegistrationMessage = message
                     registrationCallback?.invoke(state, message)
+                    val wasExternalRegistration = pendingExternalDestination != null || externalTelecomCall
                     completePendingExternalCall(state, message)
                     when (state) {
                         RegistrationState.Ok -> cancelRegistrationRetry(resetAttempts = true)
-                        RegistrationState.Failed -> scheduleRegistrationRetry(message)
+                        RegistrationState.Failed -> if (!wasExternalRegistration) scheduleRegistrationRetry(message)
                         else -> Unit
                     }
                 }
