@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Binder
 import android.os.Build
 import android.os.Handler
@@ -57,12 +59,17 @@ class SipService : Service() {
     private var registrationRetryCount = 0
     private var registrationRetryRunnable: Runnable? = null
     private var sipCallInProgress = false
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var networkWasLost = false
+    private var networkRecoveryRunnable: Runnable? = null
     private var callWakeLock: PowerManager.WakeLock? = null
     private lateinit var telecomController: TelecomCallController
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        registerNetworkCallback()
         callWakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AimCall:ActiveCall").apply {
                 setReferenceCounted(false)
@@ -362,6 +369,60 @@ class SipService : Service() {
         stopCallForeground()
     }
 
+    private fun registerNetworkCallback() {
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return
+        connectivityManager = manager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onLost(network: Network) {
+                mainHandler.post {
+                    if (manager.activeNetwork == null) {
+                        networkWasLost = true
+                        lastRegistrationMessage = "Network disconnected. Waiting for internet connection…"
+                        registrationCallback?.invoke(lastRegistrationState ?: RegistrationState.Failed, lastRegistrationMessage)
+                    }
+                }
+            }
+
+            override fun onAvailable(network: Network) {
+                mainHandler.post {
+                    if (!networkWasLost) return@post
+                    networkWasLost = false
+                    networkRecoveryRunnable?.let(mainHandler::removeCallbacks)
+                    val recovery = Runnable {
+                        networkRecoveryRunnable = null
+                        if (sipCallInProgress || pendingExternalDestination != null || externalTelecomCall) return@Runnable
+                        val saved = sipAccountStore.load() ?: return@Runnable
+                        lastRegistrationMessage = "Network restored. Reconnecting SIP account…"
+                        registrationCallback?.invoke(RegistrationState.Progress, lastRegistrationMessage)
+                        runCatching {
+                            cancelRegistrationRetry(resetAttempts = true)
+                            sipEngine.register(saved.username, saved.password, saved.domain, saved.port)
+                        }.onFailure { error ->
+                            lastRegistrationMessage = error.message ?: "SIP reconnection failed"
+                            registrationCallback?.invoke(RegistrationState.Failed, lastRegistrationMessage)
+                            scheduleRegistrationRetry(lastRegistrationMessage)
+                        }
+                    }
+                    networkRecoveryRunnable = recovery
+                    mainHandler.postDelayed(recovery, NETWORK_RECOVERY_DELAY_MS)
+                }
+            }
+        }
+        networkCallback = callback
+        runCatching { manager.registerDefaultNetworkCallback(callback) }
+            .onFailure { networkCallback = null }
+    }
+
+    private fun unregisterNetworkCallback() {
+        networkRecoveryRunnable?.let(mainHandler::removeCallbacks)
+        networkRecoveryRunnable = null
+        networkCallback?.let { callback ->
+            runCatching { connectivityManager?.unregisterNetworkCallback(callback) }
+        }
+        networkCallback = null
+        connectivityManager = null
+    }
+
     private fun scheduleRegistrationRetry(lastError: String) {
         if (registrationRetryCount >= REGISTRATION_RETRY_DELAYS_MS.size) return
         if (pendingExternalDestination != null || externalTelecomCall || sipCallInProgress) return
@@ -497,6 +558,7 @@ class SipService : Service() {
 
     override fun onDestroy() {
         cancelRegistrationRetry(resetAttempts = true)
+        unregisterNetworkCallback()
         pendingExternalTimeout?.let(mainHandler::removeCallbacks)
         pendingExternalTimeout = null
         registrationCallback = null
@@ -514,6 +576,7 @@ class SipService : Service() {
         private const val CHANNEL_ID = "aimcall_active_call"
         private const val NOTIFICATION_ID = 4102
         private const val EXTERNAL_REGISTRATION_TIMEOUT_MS = 30_000L
+        private const val NETWORK_RECOVERY_DELAY_MS = 2_500L
         private val REGISTRATION_RETRY_DELAYS_MS = longArrayOf(3_000L, 8_000L, 20_000L)
         private const val ACTION_NOTIFICATION_HANGUP = "com.aimcall.action.NOTIFICATION_HANGUP"
         private const val ACTION_NOTIFICATION_ANSWER = "com.aimcall.action.NOTIFICATION_ANSWER"
