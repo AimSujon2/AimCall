@@ -137,3 +137,9 @@ CI compilation does not validate the above runtime behaviors. Incoming SIP deliv
 - Core-Telecom endpoint observers and action-channel collectors are now tracked per call and cancelled when that call ends or the controller closes. Cached audio endpoints are cleared so a later call cannot inherit stale routing choices.
 - Android `ConnectionService` Answer/Reject/Disconnect/Abort action delivery is guarded against service-start exceptions; a failed dispatch terminates the Telecom connection with an explicit error rather than crashing the callback.
 - These are lifecycle and exception-safety improvements. Validate local/remote hang-up, rapid call retry, system Answer/Reject, and audio-route refresh on the POCO before treating Telecom integration as stable.
+
+
+## Single-call lifecycle guard (2026-11-30)
+
+- SIP outgoing call creation now checks the Linphone Core's live call state and rejects a second outgoing call while another call is active. This protects the single-call service/Telecom bridge from overlapping in-app and Android-dialer requests.
+- The guard is a local safety check only; validate rapid repeated taps, simultaneous in-app and stock-dialer call attempts, and recovery after remote/local hang-up on the target device.
