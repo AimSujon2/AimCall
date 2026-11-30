@@ -99,6 +99,7 @@ class SipEngine(
         val sipCore = core ?: error("Connect the SIP account first")
         require(destination.isNotBlank()) { "Enter a phone number or SIP address" }
         check(account != null) { "SIP account is not ready" }
+        check(!sipCore.inCall()) { "Another call is already active. End it before placing a new call." }
         val target = if (destination.startsWith("sip:", ignoreCase = true)) {
             destination
         } else {
