@@ -151,3 +151,7 @@ CI compilation does not validate the above runtime behaviors. Incoming SIP deliv
 ### Registration retry and network recovery guards
 - Delayed network recovery now rechecks that Android still has an active network before rebuilding the SIP Core; a renewed outage leaves recovery eligible for the next availability callback.
 - Duplicate registration failure callbacks no longer consume multiple entries in the bounded retry budget while a retry is already queued.
+
+### In-app Telecom audio ownership
+
+In-app calls are registered through `TelecomCallController`, so Android Telecom owns call coordination and audio endpoint arbitration for those calls. `SipService.makeCall` and the in-app answer callback now pass `telecomManagedAudio = true` to `SipEngine`, preventing the SIP engine from reconfiguring its own audio session and potentially competing with Telecom routing. External/system-dialer calls already use this mode. Device-level microphone, speaker, Bluetooth, and screen-off behavior still requires physical testing.
