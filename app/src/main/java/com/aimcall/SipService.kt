@@ -229,6 +229,7 @@ class SipService : Service() {
         // that operation to tear down an established or pending call.
         requireNoActiveCallForAccountChange()
         cancelRegistrationRetry(resetAttempts = true)
+        cancelNetworkRecovery()
         require(username.isNotBlank() && password.isNotBlank() && domain.isNotBlank()) {
             "SIP username, password and server are required"
         }
@@ -256,8 +257,7 @@ class SipService : Service() {
         check(!sipCallInProgress && !externalTelecomCall) { "End the active call before reconnecting" }
         val saved = sipAccountStore.load() ?: error("No saved SIP account is available. Enter your SIP details and connect first.")
         cancelRegistrationRetry(resetAttempts = true)
-        networkRecoveryRunnable?.let(mainHandler::removeCallbacks)
-        networkRecoveryRunnable = null
+        cancelNetworkRecovery()
         lastRegistrationState = RegistrationState.Progress
         lastRegistrationMessage = "Manually reconnecting to your SIP provider…"
         registrationCallback?.invoke(RegistrationState.Progress, lastRegistrationMessage)
@@ -390,6 +390,7 @@ class SipService : Service() {
     fun unregister() {
         requireNoActiveCallForAccountChange()
         cancelRegistrationRetry(resetAttempts = true)
+        cancelNetworkRecovery()
         sipEngine.unregister()
         lastRegistrationState = null
         pendingExternalDestination = null
@@ -402,6 +403,7 @@ class SipService : Service() {
     fun forgetAccount() {
         requireNoActiveCallForAccountChange()
         cancelRegistrationRetry(resetAttempts = true)
+        cancelNetworkRecovery()
         sipEngine.unregister()
         sipAccountStore.clear()
         SipPhoneAccountManager.unregister(applicationContext)
@@ -411,6 +413,12 @@ class SipService : Service() {
         externalTelecomCall = false
         lastRegistrationState = null
         stopCallForeground()
+    }
+
+    private fun cancelNetworkRecovery() {
+        networkRecoveryRunnable?.let(mainHandler::removeCallbacks)
+        networkRecoveryRunnable = null
+        networkWasLost = false
     }
 
     private fun registerNetworkCallback() {
