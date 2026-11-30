@@ -112,7 +112,7 @@ class SipService : Service() {
                             activeCallRecorded = false
                             val address = call?.remoteAddress?.asStringUriOnly() ?: "sip:outgoing@aimcall.local"
                             if (!externalTelecomCall) telecomController.registerCall("Outgoing call", address, false)
-                            AimCallConnectionService.onSipCallState(state)
+                            AimCallConnectionService.onSipCallState(state, message)
                         }
                         Call.State.StreamsRunning -> {
                             activeCallAnswered = true
@@ -299,7 +299,7 @@ class SipService : Service() {
             pendingExternalTimeout = null
             externalTelecomCall = false
             stopCallForeground()
-            AimCallConnectionService.failCall("Call cancelled")
+            AimCallConnectionService.cancelCall()
             return
         }
         // External ConnectionService calls are not registered with the in-app
