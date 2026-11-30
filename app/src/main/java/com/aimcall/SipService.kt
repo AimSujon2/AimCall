@@ -54,6 +54,9 @@ class SipService : Service() {
     private var externalTelecomCall = false
     private var pendingExternalDestination: String? = null
     private var pendingExternalTimeout: Runnable? = null
+    private var registrationRetryCount = 0
+    private var registrationRetryRunnable: Runnable? = null
+    private var sipCallInProgress = false
     private var callWakeLock: PowerManager.WakeLock? = null
     private lateinit var telecomController: TelecomCallController
 
@@ -74,6 +77,11 @@ class SipService : Service() {
                     lastRegistrationMessage = message
                     registrationCallback?.invoke(state, message)
                     completePendingExternalCall(state, message)
+                    when (state) {
+                        RegistrationState.Ok -> cancelRegistrationRetry(resetAttempts = true)
+                        RegistrationState.Failed -> scheduleRegistrationRetry(message)
+                        else -> Unit
+                    }
                 }
             },
             onCallChanged = { call, state, message ->
@@ -81,6 +89,7 @@ class SipService : Service() {
                     callCallback?.invoke(call, state, message)
                     when (state) {
                         Call.State.IncomingReceived -> {
+                            sipCallInProgress = true
                             incomingCall = true
                             activeCallDirection = "INCOMING"
                             activeCallAddress = call?.remoteAddress?.asStringUriOnly() ?: "Unknown"
@@ -103,6 +112,7 @@ class SipService : Service() {
                             }
                         }
                         Call.State.OutgoingInit -> {
+                            sipCallInProgress = true
                             incomingCall = false
                             activeCallDirection = "OUTGOING"
                             activeCallAddress = call?.remoteAddress?.asStringUriOnly() ?: "Unknown"
@@ -123,6 +133,7 @@ class SipService : Service() {
                             if (callForeground) updateCallNotification() else startCallForeground()
                         }
                         Call.State.End, Call.State.Released, Call.State.Error -> {
+                            sipCallInProgress = false
                             if (state == Call.State.End || state == Call.State.Error) recordFinishedCall(state)
                             incomingCall = false
                             if (!externalTelecomCall) telecomController.markRemoteEnded()
@@ -202,6 +213,7 @@ class SipService : Service() {
     }
 
     fun register(username: String, password: String, domain: String, port: Int) {
+        cancelRegistrationRetry(resetAttempts = true)
         require(username.isNotBlank() && password.isNotBlank() && domain.isNotBlank()) {
             "SIP username, password and server are required"
         }
@@ -326,6 +338,7 @@ class SipService : Service() {
         ::telecomController.isInitialized && telecomController.selectEndpoint(id)
 
     fun unregister() {
+        cancelRegistrationRetry(resetAttempts = true)
         sipEngine.unregister()
         lastRegistrationState = null
         pendingExternalDestination = null
@@ -336,6 +349,7 @@ class SipService : Service() {
     }
 
     fun forgetAccount() {
+        cancelRegistrationRetry(resetAttempts = true)
         sipEngine.unregister()
         sipAccountStore.clear()
         SipPhoneAccountManager.unregister(applicationContext)
@@ -345,6 +359,38 @@ class SipService : Service() {
         externalTelecomCall = false
         lastRegistrationState = null
         stopCallForeground()
+    }
+
+    private fun scheduleRegistrationRetry(lastError: String) {
+        if (registrationRetryCount >= REGISTRATION_RETRY_DELAYS_MS.size) return
+        if (pendingExternalDestination != null || externalTelecomCall || sipCallInProgress) return
+        val saved = sipAccountStore.load() ?: return
+        registrationRetryRunnable?.let(mainHandler::removeCallbacks)
+        val delay = REGISTRATION_RETRY_DELAYS_MS[registrationRetryCount]
+        registrationRetryCount += 1
+        val retry = Runnable {
+            registrationRetryRunnable = null
+            if (pendingExternalDestination != null || externalTelecomCall || sipCallInProgress) return@Runnable
+            lastRegistrationMessage = "Registration lost. Retrying automatically…"
+            registrationCallback?.invoke(lastRegistrationState ?: RegistrationState.Failed, lastRegistrationMessage)
+            runCatching {
+                sipEngine.register(saved.username, saved.password, saved.domain, saved.port)
+            }.onFailure { error ->
+                lastRegistrationMessage = error.message ?: lastError
+                registrationCallback?.invoke(RegistrationState.Failed, lastRegistrationMessage)
+                scheduleRegistrationRetry(lastRegistrationMessage)
+            }
+        }
+        registrationRetryRunnable = retry
+        mainHandler.postDelayed(retry, delay)
+        lastRegistrationMessage = "Registration failed. Automatic retry $registrationRetryCount/${REGISTRATION_RETRY_DELAYS_MS.size} in ${delay / 1000}s. $lastError"
+        registrationCallback?.invoke(RegistrationState.Failed, lastRegistrationMessage)
+    }
+
+    private fun cancelRegistrationRetry(resetAttempts: Boolean) {
+        registrationRetryRunnable?.let(mainHandler::removeCallbacks)
+        registrationRetryRunnable = null
+        if (resetAttempts) registrationRetryCount = 0
     }
 
     private fun startCallForeground(): Boolean {
@@ -449,6 +495,7 @@ class SipService : Service() {
     }
 
     override fun onDestroy() {
+        cancelRegistrationRetry(resetAttempts = true)
         pendingExternalTimeout?.let(mainHandler::removeCallbacks)
         pendingExternalTimeout = null
         registrationCallback = null
@@ -466,6 +513,7 @@ class SipService : Service() {
         private const val CHANNEL_ID = "aimcall_active_call"
         private const val NOTIFICATION_ID = 4102
         private const val EXTERNAL_REGISTRATION_TIMEOUT_MS = 30_000L
+        private val REGISTRATION_RETRY_DELAYS_MS = longArrayOf(3_000L, 8_000L, 20_000L)
         private const val ACTION_NOTIFICATION_HANGUP = "com.aimcall.action.NOTIFICATION_HANGUP"
         private const val ACTION_NOTIFICATION_ANSWER = "com.aimcall.action.NOTIFICATION_ANSWER"
         const val ACTION_EXTERNAL_CALL = "com.aimcall.action.EXTERNAL_CALL"
