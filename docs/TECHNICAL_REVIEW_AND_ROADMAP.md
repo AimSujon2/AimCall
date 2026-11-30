@@ -155,3 +155,7 @@ CI compilation does not validate the above runtime behaviors. Incoming SIP deliv
 ### In-app Telecom audio ownership
 
 In-app calls are registered through `TelecomCallController`, so Android Telecom owns call coordination and audio endpoint arbitration for those calls. `SipService.makeCall` and the in-app answer callback now pass `telecomManagedAudio = true` to `SipEngine`, preventing the SIP engine from reconfiguring its own audio session and potentially competing with Telecom routing. External/system-dialer calls already use this mode. Device-level microphone, speaker, Bluetooth, and screen-off behavior still requires physical testing.
+
+### Active-call state synchronization
+
+`SipService` now also asserts `sipCallInProgress = true` on `Call.State.StreamsRunning`. This is an idempotent safeguard: confirmed media activity remains protected from reconnect/account-change operations even if an earlier call-init callback was missed or delivered out of order. Terminal SIP states still clear the flag.
