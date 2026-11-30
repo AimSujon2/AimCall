@@ -171,3 +171,12 @@ The in-app answer fallback also explicitly uses `telecomManagedAudio = true`. If
 - Encrypted data that fails authentication is retained rather than automatically deleted. New call records are not allowed to overwrite an unreadable encrypted history blob.
 - Explicit Clear History removes both the encrypted history and any legacy plaintext key. The Keystore key remains installed for future history use.
 - CI compilation is still required for these changes. Migration, tamper handling, 200-entry retention, and clear/delete behavior require automated or device-level tests before release sign-off.
+
+
+## Privacy and local data controls (2026-11-30)
+
+- Added a dedicated Privacy & Data card to the main screen with a plain-language explanation of local encryption, 200-record call-history retention, and user-initiated CSV export.
+- Added direct Clear Call History and Forget Saved SIP Account actions in that section. Both reuse the existing confirmation dialogs and service-level safeguards; forgetting an account remains disabled during active calls or registration.
+- Clarified that exported files, screenshots, and SIP-provider-held records are outside AimCall's local deletion controls.
+- Updated the call-history counter to show the 200-record limit.
+- UI text describes the intended storage behavior; verify encryption, deletion, account removal, and the confirmation flows on a physical device before release.
