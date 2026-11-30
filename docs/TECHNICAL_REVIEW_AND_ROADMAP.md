@@ -105,3 +105,11 @@ Implemented in source; physical-device validation is still pending:
 5. Test failed registration, no network, foreground-service restrictions, and OEM Telecom fallback.
 
 CI compilation does not validate the above runtime behaviors. Incoming SIP delivery after process death still depends on provider-supported push/wake-up and is not guaranteed.
+
+
+## SIP registration retry hardening (2026-11-30)
+
+- Added bounded automatic re-registration after an unexpected SIP registration failure: 3s, 8s, and 20s delays, up to three attempts.
+- A successful registration resets the retry counter. Manual connect, disconnect, forget-account, and service destruction cancel pending retry callbacks.
+- Retries are suppressed while a SIP call is active or an external Android-dialer call is waiting/being handled, so a failed external call does not silently trigger a new registration attempt.
+- This is a bounded retry mechanism, not a full network-state monitor. Wi-Fi/mobile-data handover and provider-specific retry behavior still require device testing.
