@@ -378,7 +378,14 @@ class SipService : Service() {
     fun selectAudioEndpoint(id: String): Boolean =
         ::telecomController.isInitialized && telecomController.selectEndpoint(id)
 
+    private fun requireNoActiveCallForAccountChange() {
+        check(!sipCallInProgress && !externalTelecomCall && pendingExternalDestination == null) {
+            "End the active call or cancel the pending call before disconnecting or removing the SIP account"
+        }
+    }
+
     fun unregister() {
+        requireNoActiveCallForAccountChange()
         cancelRegistrationRetry(resetAttempts = true)
         sipEngine.unregister()
         lastRegistrationState = null
@@ -390,6 +397,7 @@ class SipService : Service() {
     }
 
     fun forgetAccount() {
+        requireNoActiveCallForAccountChange()
         cancelRegistrationRetry(resetAttempts = true)
         sipEngine.unregister()
         sipAccountStore.clear()
