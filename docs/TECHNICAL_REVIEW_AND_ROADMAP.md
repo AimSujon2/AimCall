@@ -113,3 +113,12 @@ CI compilation does not validate the above runtime behaviors. Incoming SIP deliv
 - A successful registration resets the retry counter. Manual connect, disconnect, forget-account, and service destruction cancel pending retry callbacks.
 - Retries are suppressed while a SIP call is active or an external Android-dialer call is waiting/being handled, so a failed external call does not silently trigger a new registration attempt.
 - This is a bounded retry mechanism, not a full network-state monitor. Wi-Fi/mobile-data handover and provider-specific retry behavior still require device testing.
+
+
+## Registration status and manual recovery controls (2026-11-30)
+
+- The SIP account screen now presents registration progress as an active connecting state instead of exposing the raw Linphone enum label.
+- When registration fails or is cleared, the user can explicitly retry using the encrypted account already saved on the device; credentials do not need to be re-entered.
+- Manual reconnect cancels any pending automatic retry and network-recovery callback before starting a fresh registration attempt.
+- The Connect button is disabled while registration is in progress to reduce duplicate registration requests.
+- This improves user feedback and control, but it does not prove that the provider accepts a new registration or that network recovery works on the target device.
