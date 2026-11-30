@@ -155,6 +155,17 @@ class SipEngine(
         sipCore.setMicEnabled(!muted)
     }
 
+    /**
+     * Mirrors Android Telecom's managed-call mute state into the active
+     * Liblinphone media session without changing AudioManager routing.
+     */
+    fun syncTelecomAudioState(muted: Boolean) {
+        val sipCore = core ?: return
+        if (!sipCore.inCall()) return
+        sipCore.setMicEnabled(!muted)
+        (activeCall ?: sipCore.currentCall)?.setMicrophoneMuted(muted)
+    }
+
     fun unregister() {
         val oldCore = core ?: return
         try {
