@@ -79,22 +79,30 @@ class AimCallConnectionService : ConnectionService() {
 
     private class AimCallConnection(private val owner: AimCallConnectionService) : Connection() {
         private var finished = false
+        private fun dispatchCallAction(action: String) {
+            try {
+                owner.startService(Intent(owner, SipService::class.java).setAction(action))
+            } catch (error: Exception) {
+                finish(DisconnectCause(DisconnectCause.ERROR, error.message ?: "Android could not deliver the call action to AimCall"))
+            }
+        }
+
         override fun onAnswer() {
-            owner.startService(Intent(owner, SipService::class.java).setAction(SipService.ACTION_EXTERNAL_ANSWER))
+            dispatchCallAction(SipService.ACTION_EXTERNAL_ANSWER)
         }
 
         override fun onReject() {
-            owner.startService(Intent(owner, SipService::class.java).setAction(SipService.ACTION_EXTERNAL_HANGUP))
+            dispatchCallAction(SipService.ACTION_EXTERNAL_HANGUP)
             finish(DisconnectCause(DisconnectCause.REJECTED))
         }
 
         override fun onDisconnect() {
-            owner.startService(Intent(owner, SipService::class.java).setAction(SipService.ACTION_EXTERNAL_HANGUP))
+            dispatchCallAction(SipService.ACTION_EXTERNAL_HANGUP)
             finish(DisconnectCause(DisconnectCause.LOCAL))
         }
 
         override fun onAbort() {
-            owner.startService(Intent(owner, SipService::class.java).setAction(SipService.ACTION_EXTERNAL_HANGUP))
+            dispatchCallAction(SipService.ACTION_EXTERNAL_HANGUP)
             finish(DisconnectCause(DisconnectCause.CANCELED))
         }
 
