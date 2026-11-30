@@ -607,8 +607,18 @@ class SipService : Service() {
         callCallback = null
         audioEndpointsCallback = null
         historyCallback = null
+
+        // The SIP engine is being torn down, so the system Telecom connection
+        // must not remain visible as an orphaned active/ringing call.
+        pendingExternalDestination = null
+        externalTelecomCall = false
+        sipCallInProgress = false
+        incomingCall = false
+        AimCallConnectionService.cancelCall()
+
         if (::telecomController.isInitialized) telecomController.close()
         if (::sipEngine.isInitialized) sipEngine.unregister()
+        stopCallForeground()
         callWakeLock?.let { lock -> if (lock.isHeld) lock.release() }
         callWakeLock = null
         super.onDestroy()
