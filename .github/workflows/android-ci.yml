@@ -39,6 +39,8 @@ jobs:
 
   instrumentation-tests:
     runs-on: ubuntu-24.04
+    env:
+      ANDROID_I_WANT_MY_TCG: "yes"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
