@@ -159,3 +159,5 @@ In-app calls are registered through `TelecomCallController`, so Android Telecom 
 ### Active-call state synchronization
 
 `SipService` now also asserts `sipCallInProgress = true` on `Call.State.StreamsRunning`. This is an idempotent safeguard: confirmed media activity remains protected from reconnect/account-change operations even if an earlier call-init callback was missed or delivered out of order. Terminal SIP states still clear the flag.
+
+The in-app answer fallback also explicitly uses `telecomManagedAudio = true`. If the CallsManager action channel is unavailable and the service falls back to answering directly through Liblinphone, it must not reconfigure the audio session behind Android Telecom's back.
