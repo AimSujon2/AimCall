@@ -130,3 +130,10 @@ CI compilation does not validate the above runtime behaviors. Incoming SIP deliv
 - Manual Connect and Reconnect also catch synchronous SIP Core / PhoneAccount startup failures inside the service, publish the failure to the UI, and schedule the existing bounded retry when safe.
 - This prevents the service from remaining in a stale or ambiguous state when registration fails before Linphone emits an account-state callback.
 - CI compilation does not establish successful provider registration; verify with the configured SIP account on the target phone.
+
+
+## Telecom lifecycle cleanup (2026-11-30)
+
+- Core-Telecom endpoint observers and action-channel collectors are now tracked per call and cancelled when that call ends or the controller closes. Cached audio endpoints are cleared so a later call cannot inherit stale routing choices.
+- Android `ConnectionService` Answer/Reject/Disconnect/Abort action delivery is guarded against service-start exceptions; a failed dispatch terminates the Telecom connection with an explicit error rather than crashing the callback.
+- These are lifecycle and exception-safety improvements. Validate local/remote hang-up, rapid call retry, system Answer/Reject, and audio-route refresh on the POCO before treating Telecom integration as stable.
