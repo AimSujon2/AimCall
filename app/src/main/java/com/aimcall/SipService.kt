@@ -133,6 +133,9 @@ class SipService : Service() {
                             AimCallConnectionService.onSipCallState(state, message)
                         }
                         Call.State.StreamsRunning -> {
+                            // Treat confirmed media as authoritative evidence of an active call,
+                            // even if an earlier init/progress callback was missed.
+                            sipCallInProgress = true
                             activeCallAnswered = true
                             if (activeCallConnectedAt == 0L) activeCallConnectedAt = System.currentTimeMillis()
                             if (!externalTelecomCall) telecomController.markConnected()
