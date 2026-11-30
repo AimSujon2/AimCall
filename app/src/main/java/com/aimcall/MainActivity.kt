@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
             sipService?.setCallbacks(
                 onRegistrationChanged = { state, message ->
                     runOnUiThread {
-                        registrationStatus = state.name
+                        registrationStatus = if (state == RegistrationState.Progress) "REGISTERING" else state.name
                         registrationMessage = message
                     }
                 },
@@ -273,6 +273,16 @@ class MainActivity : ComponentActivity() {
                             registrationMessage = error.message ?: "SIP connection failed"
                         }
                     },
+                    onReconnectAccount = {
+                        registrationStatus = "REGISTERING"
+                        registrationMessage = "Reconnecting to your saved SIP account…"
+                        try {
+                            checkNotNull(sipService) { "SIP service is starting" }.reconnectSavedAccount()
+                        } catch (error: Exception) {
+                            registrationStatus = "ERROR"
+                            registrationMessage = error.message ?: "Could not reconnect SIP account"
+                        }
+                    },
                     onDisconnect = {
                         try {
                             checkNotNull(sipService) { "SIP service is starting" }.unregister()
@@ -340,6 +350,7 @@ private fun AimCallScreen(
     onHangUp: () -> Unit,
     onSendDtmf: (Char) -> Unit,
     onRegister: (String, String, String, Int) -> Unit,
+    onReconnectAccount: () -> Unit,
     onDisconnect: () -> Unit,
     onForgetAccount: () -> Unit
 ) {
@@ -814,6 +825,29 @@ private fun AimCallScreen(
                             Text(registrationMessage, color = TextSecondary, fontSize = 11.sp)
                         }
                     }
+                    if (registrationStatus == RegistrationState.Failed.name ||
+                        registrationStatus == RegistrationState.Cleared.name ||
+                        registrationStatus == "ERROR"
+                    ) {
+                        Button(
+                            onClick = onReconnectAccount,
+                            enabled = !activeCall,
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            shape = RoundedCornerShape(13.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF174B43),
+                                contentColor = Accent
+                            )
+                        ) {
+                            Text("Reconnect saved account", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (registrationStatus == "REGISTERING") {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            CircularProgressIndicator(modifier = Modifier.size(15.dp), color = Accent, strokeWidth = 2.dp)
+                            Text("SIP registration in progress…", color = Accent, fontSize = 11.sp)
+                        }
+                    }
                     if (showAccountFields) {
                         OutlinedTextField(
                             value = username, onValueChange = { username = it },
@@ -844,7 +878,7 @@ private fun AimCallScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                             Button(
                                 onClick = { portText.toIntOrNull()?.let { onRegister(username.trim(), password, server.trim(), it) } },
-                                enabled = !connected && username.isNotBlank() && password.isNotBlank() && server.isNotBlank() && (portText.toIntOrNull()?.let { it in 1..65535 } == true),
+                                enabled = !connected && registrationStatus != "REGISTERING" && username.isNotBlank() && password.isNotBlank() && server.isNotBlank() && (portText.toIntOrNull()?.let { it in 1..65535 } == true),
                                 modifier = Modifier.weight(1f).height(48.dp),
                                 shape = RoundedCornerShape(13.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Background)
