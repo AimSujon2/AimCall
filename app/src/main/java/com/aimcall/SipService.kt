@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Binder
@@ -298,6 +299,10 @@ class SipService : Service() {
             AimCallConnectionService.failCall("No destination number was supplied")
             return
         }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            AimCallConnectionService.failCall("Microphone permission is required. Open AimCall and allow microphone access, then retry the call.")
+            return
+        }
         externalTelecomCall = true
         try {
             if (!sipEngine.isInitialized()) {
@@ -574,7 +579,8 @@ class SipService : Service() {
                     NOTIFICATION_ID,
                     notification,
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or
+                            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
                     } else {
                         0
                     }
