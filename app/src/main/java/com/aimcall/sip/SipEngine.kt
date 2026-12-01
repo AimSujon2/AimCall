@@ -120,7 +120,7 @@ class SipEngine(
         }
     }
 
-    fun makeCall(destination: String, telecomManagedAudio: Boolean = false) {
+    fun makeCall(destination: String) {
         val sipCore = core ?: error("Connect the SIP account first")
         require(destination.isNotBlank()) { "Enter a phone number or SIP address" }
         check(account != null) { "SIP account is not ready" }
@@ -148,7 +148,7 @@ class SipEngine(
         activeCall = call
     }
 
-    fun answerCall(telecomManagedAudio: Boolean = false) {
+    fun answerCall() {
         val sipCore = core ?: error("Connect the SIP account first")
         val call = activeCall ?: sipCore.currentCall ?: error("No incoming call")
         // Liblinphone requires audio-session setup from the incoming-answer path.
