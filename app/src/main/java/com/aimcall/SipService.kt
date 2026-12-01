@@ -171,7 +171,10 @@ class SipService : Service() {
             onDisconnectRequested = { runCatching { sipEngine.declineOrHangUp() } },
             onCallAdded = { startCallForeground(); Unit },
             onAudioEndpointsChanged = { endpoints, current ->
-                mainHandler.post { audioEndpointsCallback?.invoke(endpoints, current) }
+                mainHandler.post {
+                    current?.let { sipEngine.syncTelecomAudioEndpoint(it.type) }
+                    audioEndpointsCallback?.invoke(endpoints, current)
+                }
             }
         )
         // Restore the last account only after the SIP engine and callbacks are ready.
@@ -197,6 +200,11 @@ class SipService : Service() {
                     sipEngine.syncTelecomAudioState(
                         intent.getBooleanExtra(EXTRA_EXTERNAL_AUDIO_MUTED, false)
                     )
+                    if (intent.hasExtra(EXTRA_EXTERNAL_AUDIO_ROUTE)) {
+                        sipEngine.syncTelecomAudioRoute(
+                            intent.getIntExtra(EXTRA_EXTERNAL_AUDIO_ROUTE, -1)
+                        )
+                    }
                 }
             }
             ACTION_EXTERNAL_CALL -> intent.getStringExtra(EXTRA_EXTERNAL_DESTINATION)?.let(::handleExternalCall)
@@ -699,6 +707,7 @@ class SipService : Service() {
         const val ACTION_EXTERNAL_ANSWER = "com.aimcall.action.EXTERNAL_ANSWER"
         const val ACTION_EXTERNAL_AUDIO_STATE = "com.aimcall.action.EXTERNAL_AUDIO_STATE"
         const val EXTRA_EXTERNAL_AUDIO_MUTED = "com.aimcall.extra.EXTERNAL_AUDIO_MUTED"
+        const val EXTRA_EXTERNAL_AUDIO_ROUTE = "com.aimcall.extra.EXTERNAL_AUDIO_ROUTE"
         const val EXTRA_EXTERNAL_DESTINATION = "com.aimcall.extra.EXTERNAL_DESTINATION"
     }
 }
