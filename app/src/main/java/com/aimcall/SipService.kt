@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import com.aimcall.sip.SipEngine
@@ -56,6 +57,7 @@ class SipService : Service() {
     private var externalTelecomCall = false
     private var pendingExternalDestination: String? = null
     private var pendingExternalTimeout: Runnable? = null
+    private var externalCallSetupTimeout: Runnable? = null
     private var registrationRetryCount = 0
     private var registrationRetryRunnable: Runnable? = null
     private var sipCallInProgress = false
@@ -94,6 +96,7 @@ class SipService : Service() {
             },
             onCallChanged = { call, state, message ->
                 mainHandler.post {
+                    Log.i(TAG, "SIP call state=${state ?: "null"}; external=$externalTelecomCall; message=$message")
                     callCallback?.invoke(call, state, message)
                     when (state) {
                         Call.State.IncomingReceived -> {
@@ -133,6 +136,7 @@ class SipService : Service() {
                             AimCallConnectionService.onSipCallState(state, message)
                         }
                         Call.State.StreamsRunning -> {
+                            cancelExternalCallSetupTimeout()
                             // Treat confirmed media as authoritative evidence of an active call,
                             // even if an earlier init/progress callback was missed.
                             sipCallInProgress = true
@@ -144,6 +148,7 @@ class SipService : Service() {
                             if (callForeground) updateCallNotification() else startCallForeground()
                         }
                         Call.State.End, Call.State.Released, Call.State.Error -> {
+                            cancelExternalCallSetupTimeout()
                             sipCallInProgress = false
                             if (state == Call.State.End || state == Call.State.Error) recordFinishedCall(state)
                             incomingCall = false
@@ -296,7 +301,7 @@ class SipService : Service() {
             }
             check(startCallForeground()) { "Android blocked the call service. Open AimCall once and allow microphone/call permissions." }
             when (lastRegistrationState) {
-                RegistrationState.Ok -> sipEngine.makeCall(destination, telecomManagedAudio = true)
+                RegistrationState.Ok -> startExternalSipCall(destination)
                 RegistrationState.Failed, RegistrationState.Cleared ->
                     error(lastRegistrationMessage.ifBlank { "SIP account registration failed" })
                 else -> {
@@ -323,6 +328,29 @@ class SipService : Service() {
         }
     }
 
+    private fun startExternalSipCall(destination: String) {
+        Log.i(TAG, "Starting SIP call from Android Telecom")
+        sipEngine.makeCall(destination, telecomManagedAudio = true)
+        cancelExternalCallSetupTimeout()
+        val timeout = Runnable {
+            if (externalTelecomCall && !activeCallAnswered) {
+                Log.e(TAG, "SIP call setup timed out before media became active")
+                externalCallSetupTimeout = null
+                runCatching { sipEngine.declineOrHangUp() }
+                externalTelecomCall = false
+                stopCallForeground()
+                AimCallConnectionService.failCall("SIP call did not connect within 45 seconds. Check the SIP server response and destination number.")
+            }
+        }
+        externalCallSetupTimeout = timeout
+        mainHandler.postDelayed(timeout, EXTERNAL_CALL_SETUP_TIMEOUT_MS)
+    }
+
+    private fun cancelExternalCallSetupTimeout() {
+        externalCallSetupTimeout?.let(mainHandler::removeCallbacks)
+        externalCallSetupTimeout = null
+    }
+
     private fun completePendingExternalCall(state: RegistrationState, message: String) {
         val destination = pendingExternalDestination ?: return
         when (state) {
@@ -330,7 +358,7 @@ class SipService : Service() {
                 pendingExternalDestination = null
                 pendingExternalTimeout?.let(mainHandler::removeCallbacks)
                 pendingExternalTimeout = null
-                runCatching { sipEngine.makeCall(destination, telecomManagedAudio = true) }.onFailure { error ->
+                runCatching { startExternalSipCall(destination) }.onFailure { error ->
                     externalTelecomCall = false
                     stopCallForeground()
                     AimCallConnectionService.failCall(error.message ?: "SIP call could not be started")
@@ -660,6 +688,8 @@ class SipService : Service() {
         private const val CHANNEL_ID = "aimcall_active_call"
         private const val NOTIFICATION_ID = 4102
         private const val EXTERNAL_REGISTRATION_TIMEOUT_MS = 30_000L
+        private const val EXTERNAL_CALL_SETUP_TIMEOUT_MS = 45_000L
+        private const val TAG = "AimCall-SIP"
         private const val NETWORK_RECOVERY_DELAY_MS = 2_500L
         private val REGISTRATION_RETRY_DELAYS_MS = longArrayOf(3_000L, 8_000L, 20_000L)
         private const val ACTION_NOTIFICATION_HANGUP = "com.aimcall.action.NOTIFICATION_HANGUP"
