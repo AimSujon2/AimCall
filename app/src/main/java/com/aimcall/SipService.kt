@@ -338,7 +338,7 @@ class SipService : Service() {
 
     private fun startExternalSipCall(destination: String) {
         Log.i(TAG, "Starting SIP call from Android Telecom")
-        sipEngine.makeCall(destination, telecomManagedAudio = true)
+        sipEngine.makeCall(destination)
         cancelExternalCallSetupTimeout()
         val timeout = Runnable {
             if (externalTelecomCall && !activeCallAnswered) {
@@ -385,14 +385,14 @@ class SipService : Service() {
     }
     fun answerCall() {
         if (externalTelecomCall) {
-            runCatching { sipEngine.answerCall(telecomManagedAudio = true) }.onFailure { error ->
+            runCatching { sipEngine.answerCall() }.onFailure { error ->
                 AimCallConnectionService.failCall(error.message ?: "Could not answer SIP call")
             }
             return
         }
         if (!::telecomController.isInitialized || !telecomController.answerFromUi()) {
             // Keep the fallback on the same Telecom-owned audio path as the normal in-app answer.
-            sipEngine.answerCall(telecomManagedAudio = true)
+            sipEngine.answerCall()
         }
     }
     fun declineOrHangUp() {
