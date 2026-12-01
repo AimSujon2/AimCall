@@ -130,6 +130,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.BLUETOOTH_CONNECT),
+                REQUEST_BLUETOOTH_CONNECT
+            )
+        }
         startService(Intent(this, SipService::class.java))
         serviceBound = bindService(
             Intent(this, SipService::class.java),
@@ -326,6 +335,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val REQUEST_MICROPHONE = 1001
+        private const val REQUEST_BLUETOOTH_CONNECT = 1002
     }
 }
 
