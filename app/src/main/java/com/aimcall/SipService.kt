@@ -167,7 +167,7 @@ class SipService : Service() {
         )
         telecomController = TelecomCallController(
             applicationContext,
-            onAnswerRequested = { runCatching { sipEngine.answerCall(telecomManagedAudio = true) } },
+            onAnswerRequested = { runCatching { sipEngine.answerCall() } },
             onDisconnectRequested = { runCatching { sipEngine.declineOrHangUp() } },
             onCallAdded = { startCallForeground(); Unit },
             onAudioEndpointsChanged = { endpoints, current ->
@@ -291,7 +291,7 @@ class SipService : Service() {
         }
     }
 
-    fun makeCall(destination: String) = sipEngine.makeCall(destination, telecomManagedAudio = true)
+    fun makeCall(destination: String) = sipEngine.makeCall(destination)
 
     private fun handleExternalCall(destination: String) {
         if (destination.isBlank()) {
