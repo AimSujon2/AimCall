@@ -97,6 +97,7 @@ class AimCallConnectionService : ConnectionService() {
                     Intent(owner, SipService::class.java)
                         .setAction(SipService.ACTION_EXTERNAL_AUDIO_STATE)
                         .putExtra(SipService.EXTRA_EXTERNAL_AUDIO_MUTED, state.isMuted)
+                        .putExtra(SipService.EXTRA_EXTERNAL_AUDIO_ROUTE, state.route)
                 )
             } catch (_: Exception) {
                 // The SIP media callback also restores capture when streams start.
