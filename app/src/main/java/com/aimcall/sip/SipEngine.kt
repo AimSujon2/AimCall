@@ -65,7 +65,7 @@ class SipEngine(
                     TAG,
                     "SIP media active; input=${call.inputAudioDevice?.deviceName}; " +
                         "output=${call.outputAudioDevice?.deviceName}; " +
-                        "micEnabled=${core.micEnabled}"
+                        "micEnabled=${core.isMicEnabled()}"
                 )
                 // Explicitly restore capture after media negotiation. CallParams only
                 // controls the initial state; Call controls the live microphone.
