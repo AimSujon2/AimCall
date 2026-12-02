@@ -103,8 +103,10 @@ class TelecomCallController(
                                 }
                             }
                             Action.Disconnect -> {
+                                // This action is sent by the app after it has already
+                                // initiated SIP termination. Do not call back into the
+                                // service and re-enter its hangup path.
                                 callControl.disconnect(DisconnectCause(DisconnectCause.LOCAL))
-                                onDisconnectRequested()
                             }
                             Action.Activate -> {
                                 callControl.setActive()
@@ -152,6 +154,12 @@ class TelecomCallController(
 
     fun selectEndpoint(id: String): Boolean =
         actions?.trySend(Action.SelectEndpoint(id))?.isSuccess == true
+
+    fun selectSpeaker(enabled: Boolean): Boolean {
+        val targetType = if (enabled) CallEndpointCompat.TYPE_SPEAKER else CallEndpointCompat.TYPE_EARPIECE
+        val endpoint = latestEndpoints.firstOrNull { it.type == targetType } ?: return false
+        return selectEndpoint(endpoint.id)
+    }
 
     fun markRemoteEnded() {
         actions?.trySend(Action.RemoteEnded)
