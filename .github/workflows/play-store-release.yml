@@ -52,19 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           AAB="app/build/outputs/bundle/release/app-release.aab"
-          mapfile -t NATIVE_LIBS < <(unzip -Z1 "$AAB" | grep -E '\\.so
-      - name: Upload Play Store bundle
-        uses: actions/upload-artifact@v4
-        with:
-          name: aimcall-play-release-v${{ github.run_number }}
-          path: |
-            ${{ steps.bundle.outputs.path }}
-            ${{ steps.bundle.outputs.path }}.sha256
-          if-no-files-found: error
-      - name: Remove temporary signing material
-        if: always()
-        run: rm -f "$RUNNER_TEMP/aimcall-upload.jks"
- || true)
+          mapfile -t NATIVE_LIBS < <(unzip -Z1 "$AAB" | grep -E '\\.so$' || true)
           if [ "${#NATIVE_LIBS[@]}" -eq 0 ]; then
             echo "No native shared libraries found in the bundle."
             exit 1
@@ -82,7 +70,6 @@ jobs:
             done < <(readelf -l "$so" | awk '$1 == "LOAD" { print $NF }')
           done
           echo "All bundled native libraries have 16 KB-compatible LOAD alignment."
-
       - name: Verify signed AAB and checksum
         id: bundle
         shell: bash
