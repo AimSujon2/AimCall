@@ -193,6 +193,16 @@ class SipEngine(
         sipCore.setMicEnabled(!muted)
     }
 
+    fun setCallHeld(held: Boolean) {
+        val sipCore = core ?: error("Connect the SIP account first")
+        val call = activeCall ?: sipCore.currentCall ?: error("No active call")
+        check(call.state == Call.State.StreamsRunning || call.state == Call.State.Paused) {
+            "Hold is available during a connected call"
+        }
+        val result = if (held) call.pause() else call.resume()
+        check(result == 0) { if (held) "Could not put the call on hold" else "Could not resume the call" }
+    }
+
     /**
      * Mirrors Android Telecom's managed-call mute state into the active
      * Liblinphone media session without changing AudioManager routing.
