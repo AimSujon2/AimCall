@@ -61,14 +61,21 @@ class SipEngine(
             message: String
         ) {
             if (state == Call.State.StreamsRunning) {
+                // Telecom may select its communication route after SIP media starts.
+                // Re-bind the live call to Linphone's current default input device.
+                val input = core.defaultInputAudioDevice
+                if (input != null) {
+                    core.setDefaultInputAudioDevice(input)
+                    call.setInputAudioDevice(input)
+                }
                 Log.i(
                     TAG,
                     "SIP media active; input=${call.inputAudioDevice?.deviceName}; " +
+                        "defaultInput=${core.defaultInputAudioDevice?.deviceName}; " +
                         "output=${call.outputAudioDevice?.deviceName}; " +
-                        "micEnabled=${core.isMicEnabled()}"
+                        "micEnabled=${core.isMicEnabled()}; " +
+                        "callMuted=${call.isMicrophoneMuted}"
                 )
-                // Explicitly restore capture after media negotiation. CallParams only
-                // controls the initial state; Call controls the live microphone.
                 core.setMicEnabled(true)
                 call.setMicrophoneMuted(false)
             }
@@ -142,8 +149,11 @@ class SipEngine(
             ?: error("Could not create call audio parameters")
         callParams.setAudioEnabled(true)
         callParams.setMicEnabled(true)
+        // Bind the capture endpoint into call creation, not only after media starts.
+        sipCore.defaultInputAudioDevice?.let(callParams::setInputAudioDevice)
         val call = sipCore.inviteAddressWithParams(address, callParams)
             ?: error("Could not start the call")
+        sipCore.defaultInputAudioDevice?.let(call::setInputAudioDevice)
         call.setMicrophoneMuted(false)
         activeCall = call
     }
@@ -156,6 +166,7 @@ class SipEngine(
         // Bluetooth routes dynamically and keep their input/output paired.
         sipCore.configureAudioSession()
         sipCore.setMicEnabled(true)
+        sipCore.defaultInputAudioDevice?.let(call::setInputAudioDevice)
         check(call.accept() == 0) { "Could not answer the call" }
         call.setMicrophoneMuted(false)
     }
@@ -185,8 +196,19 @@ class SipEngine(
     fun syncTelecomAudioState(muted: Boolean) {
         val sipCore = core ?: return
         if (!sipCore.inCall()) return
+        val call = activeCall ?: sipCore.currentCall
         sipCore.setMicEnabled(!muted)
-        (activeCall ?: sipCore.currentCall)?.setMicrophoneMuted(muted)
+        if (!muted && call != null) {
+            // Telecom's audio-state callback may arrive after StreamsRunning.
+            sipCore.defaultInputAudioDevice?.let(call::setInputAudioDevice)
+        }
+        call?.setMicrophoneMuted(muted)
+        Log.i(
+            TAG,
+            "Telecom audio state: muted=$muted; coreMic=${sipCore.isMicEnabled()}; " +
+                "callMuted=${call?.isMicrophoneMuted}; input=${call?.inputAudioDevice?.deviceName}; " +
+                "defaultInput=${sipCore.defaultInputAudioDevice?.deviceName}"
+        )
     }
 
     /** Record Android Telecom's route; Liblinphone performs device discovery/routing. */
