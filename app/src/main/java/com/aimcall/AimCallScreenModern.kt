@@ -130,7 +130,7 @@ fun AimCallScreenModern(
 
     Surface(Modifier.fillMaxSize(), color = p.background) {
         Column(
-            Modifier.fillMaxSize().background(
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).background(
                 Brush.verticalGradient(listOf(p.headerGlow, p.background, p.background))
             )
         ) {
