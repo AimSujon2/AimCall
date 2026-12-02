@@ -116,6 +116,7 @@ class MainActivity : ComponentActivity() {
                         }
                         callStatus = state?.name ?: "IDLE"
                         callMessage = message
+                        isHeld = state == Call.State.Paused
                         if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) {
                             isMuted = false
                             isHeld = false
