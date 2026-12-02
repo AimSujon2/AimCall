@@ -61,14 +61,23 @@ jobs:
         id: apk
         shell: bash
         run: |
+          set -euo pipefail
           mapfile -t APKS < <(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk')
           if [ "${#APKS[@]}" -ne 1 ]; then
             echo "Expected exactly one debug APK, found ${#APKS[@]}"
-            printf '%s\n' "${APKS[@]}"
+            printf '%s\\n' "${APKS[@]}"
             exit 1
           fi
           echo "path=${APKS[0]}" >> "$GITHUB_OUTPUT"
           sha256sum "${APKS[0]}" > "${APKS[0]}.sha256"
+      - name: Upload debug APK for device testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: aimcall-debug-test-apk
+          path: |
+            ${{ steps.apk.outputs.path }}
+            ${{ steps.apk.outputs.path }}.sha256
+          if-no-files-found: error
       - name: Verify unsigned release bundle and 16 KB native alignment
         id: release_aab
         shell: bash
@@ -85,24 +94,30 @@ jobs:
           for entry in "${NATIVE_LIBS[@]}"; do
             so="$RUNNER_TEMP/aimcall-native-check/$(basename "$entry")"
             unzip -p "$AAB" "$entry" > "$so"
-            while IFS= read -r alignment; do
-              value=$((alignment))
-              if (( value < 16384 )); then
-                echo "::error::16 KB page-size incompatible ELF segment: $entry has LOAD alignment $alignment"
+            # Wide output keeps every program header on one line.
+            # The previous non-wide parser read wrapped continuation lines and could report 0.
+            while read -r offset vaddr alignment; do
+              align_value=$((alignment))
+              offset_value=$((offset))
+              vaddr_value=$((vaddr))
+              if (( align_value < 16384 )); then
+                echo "::error::16 KB incompatible ELF LOAD alignment: $entry align=$alignment"
                 exit 1
               fi
-            done < <(readelf -l "$so" | awk '$1 == "LOAD" { print $NF }')
+              if (( (offset_value % 16384) != (vaddr_value % 16384) )); then
+                echo "::error::16 KB incompatible ELF LOAD segment congruence: $entry offset=$offset vaddr=$vaddr"
+                exit 1
+              fi
+            done < <(readelf -lW "$so" | awk '$1 == "LOAD" { print $2, $3, $NF }')
           done
           sha256sum "$AAB" > "$AAB.sha256"
           echo "path=$AAB" >> "$GITHUB_OUTPUT"
           echo "All bundled native libraries have 16 KB-compatible LOAD alignment."
-      - name: Upload debug APK and unsigned AAB preview
+      - name: Upload verified unsigned release AAB preview
         uses: actions/upload-artifact@v4
         with:
-          name: aimcall-debug-and-unsigned-aab
+          name: aimcall-unsigned-aab-preview
           path: |
-            ${{ steps.apk.outputs.path }}
-            ${{ steps.apk.outputs.path }}.sha256
             ${{ steps.release_aab.outputs.path }}
             ${{ steps.release_aab.outputs.path }}.sha256
           if-no-files-found: error
