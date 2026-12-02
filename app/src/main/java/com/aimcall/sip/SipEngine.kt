@@ -1,6 +1,8 @@
 package com.aimcall.sip
 
 import android.content.Context
+import android.media.AudioManager
+import android.os.Build
 import android.util.Log
 import org.linphone.core.Account
 import org.linphone.core.AudioDevice
@@ -21,6 +23,7 @@ class SipEngine(
     private val onCallChanged: (Call?, Call.State?, String) -> Unit
 ) {
     private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(AudioManager::class.java)
     private val factory = Factory.instance()
     private var core: Core? = null
     private var account: Account? = null
@@ -68,16 +71,9 @@ class SipEngine(
                     core.setDefaultInputAudioDevice(input)
                     call.setInputAudioDevice(input)
                 }
-                Log.i(
-                    TAG,
-                    "SIP media active; input=${call.inputAudioDevice?.deviceName}; " +
-                        "defaultInput=${core.defaultInputAudioDevice?.deviceName}; " +
-                        "output=${call.outputAudioDevice?.deviceName}; " +
-                        "micEnabled=${core.isMicEnabled()}; " +
-                        "callMuted=${call.getMicrophoneMuted()}"
-                )
                 core.setMicEnabled(true)
                 call.setMicrophoneMuted(false)
+                logCaptureDiagnostics(core, call, "StreamsRunning")
             }
             activeCall = if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) null else call
             onCallChanged(activeCall, state, message)
@@ -234,6 +230,30 @@ class SipEngine(
     /** Record AndroidX Core-Telecom's endpoint without overriding Linphone's device selection. */
     fun syncTelecomAudioEndpoint(endpointType: Int) {
         Log.i(TAG, "AndroidX Telecom endpoint type=$endpointType; devices=${core?.let(::describeAudioDevices)}")
+    }
+
+    /**
+     * Capture-path diagnostics for one-way audio on Telecom-managed SIP calls.
+     * This observes Android's active AudioRecord configuration without changing
+     * Telecom routing, audio mode, microphone mute, or input source.
+     */
+    private fun logCaptureDiagnostics(sipCore: Core, call: Call, reason: String) {
+        val configs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching { audioManager.activeRecordingConfigurations }.getOrNull()
+        } else null
+        val active = configs?.joinToString(separator = " || ") { config ->
+            "source=${config.clientAudioSource},session=${config.clientAudioSessionId}," +
+                "silenced=${config.isClientSilenced},device=${config.audioDevice?.productName}"
+        } ?: "unavailable"
+        Log.i(
+            TAG,
+            "CAPTURE_DIAG reason=$reason; sdk=${Build.VERSION.SDK_INT}; " +
+                "audioMode=${audioManager.mode}; systemMicMuted=${audioManager.isMicrophoneMute}; " +
+                "coreMic=${sipCore.isMicEnabled()}; callMuted=${call.getMicrophoneMuted()}; " +
+                "callInput=${call.inputAudioDevice?.deviceName}; " +
+                "defaultInput=${sipCore.defaultInputAudioDevice?.deviceName}; " +
+                "devices=${describeAudioDevices(sipCore)}; activeRecordings=[$active]"
+        )
     }
 
     private fun describeAudioDevices(sipCore: Core): String =
