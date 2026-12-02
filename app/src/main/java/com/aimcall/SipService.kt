@@ -578,12 +578,7 @@ class SipService : Service() {
                 startForeground(
                     NOTIFICATION_ID,
                     notification,
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or
-                            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                    } else {
-                        0
-                    }
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
                 )
             } else {
                 startForeground(NOTIFICATION_ID, notification)
@@ -595,11 +590,10 @@ class SipService : Service() {
                 if (!lock.isHeld) lock.acquire(4 * 60 * 60 * 1000L)
             }
             return true
-        } catch (_: SecurityException) {
-            // A microphone FGS can only be promoted while the app meets Android's
-            // while-in-use permission rules. The call remains managed by this service.
-        } catch (_: IllegalStateException) {
-            // Android may reject promotion if the service was started from background.
+        } catch (error: SecurityException) {
+            Log.e(TAG, "Android rejected phone-call foreground service promotion", error)
+        } catch (error: IllegalStateException) {
+            Log.e(TAG, "Phone-call foreground service could not be promoted", error)
         }
         return false
     }
