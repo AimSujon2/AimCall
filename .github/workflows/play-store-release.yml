@@ -52,7 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           AAB="app/build/outputs/bundle/release/app-release.aab"
-          mapfile -t NATIVE_LIBS < <(unzip -Z1 "$AAB" | grep -E '\.so || true)
+          mapfile -t NATIVE_LIBS < <(unzip -Z1 "$AAB" | grep -E '\.so$' || true)
           if [ "${#NATIVE_LIBS[@]}" -eq 0 ]; then
             echo "No native shared libraries found in the bundle."
             exit 1
