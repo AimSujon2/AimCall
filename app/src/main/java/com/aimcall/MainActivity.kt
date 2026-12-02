@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
     private var callStatus by mutableStateOf("IDLE")
     private var callMessage by mutableStateOf("Ready when you are")
     private var isMuted by mutableStateOf(false)
+    private var isHeld by mutableStateOf(false)
     private var audioEndpoints by mutableStateOf<List<AudioEndpoint>>(emptyList())
     private var currentAudioEndpointId by mutableStateOf<String?>(null)
     private var registrationStatus by mutableStateOf("NOT CONNECTED")
@@ -107,6 +108,7 @@ class MainActivity : ComponentActivity() {
                         callMessage = message
                         if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) {
                             isMuted = false
+                            isHeld = false
                         }
                     }
                 },
@@ -165,6 +167,7 @@ class MainActivity : ComponentActivity() {
                     callStatus = callStatus,
                     callMessage = callMessage,
                     isMuted = isMuted,
+                    isHeld = isHeld,
                     audioEndpoints = audioEndpoints,
                     currentAudioEndpointId = currentAudioEndpointId,
                     callHistory = callHistory,
@@ -266,6 +269,15 @@ class MainActivity : ComponentActivity() {
                             checkNotNull(sipService) { "SIP service is starting" }.declineOrHangUp()
                         } catch (error: Exception) {
                             callMessage = error.message ?: "Could not end the call"
+                        }
+                    },
+                    onToggleHold = {
+                        try {
+                            val next = !isHeld
+                            checkNotNull(sipService) { "SIP service is starting" }.setCallHeld(next)
+                            isHeld = next
+                        } catch (error: Exception) {
+                            callMessage = error.message ?: "Could not change hold state"
                         }
                     },
                     onSendDtmf = { digit ->
