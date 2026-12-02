@@ -578,7 +578,8 @@ class SipService : Service() {
                 startForeground(
                     NOTIFICATION_ID,
                     notification,
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or
+                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
                 )
             } else {
                 startForeground(NOTIFICATION_ID, notification)
@@ -591,7 +592,7 @@ class SipService : Service() {
             }
             return true
         } catch (error: SecurityException) {
-            Log.e(TAG, "Android rejected phone-call foreground service promotion", error)
+            Log.e(TAG, "Android rejected phone-call/microphone foreground service promotion", error)
         } catch (error: IllegalStateException) {
             Log.e(TAG, "Phone-call foreground service could not be promoted", error)
         }
