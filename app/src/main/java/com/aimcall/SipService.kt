@@ -214,14 +214,10 @@ class SipService : Service() {
         return START_STICKY
     }
 
-    override fun onBind(intent: Intent?): IBinder {
-        // MainActivity binds while it is visible. Start the microphone-capable
-        // foreground service at this point, while Android's while-in-use
-        // RECORD_AUDIO permission is unquestionably available. The service
-        // remains ready when the stock dialer later asks Telecom to place a call.
-        if (sipAccountStore.load() != null && !callForeground) ensureMicrophoneReadyForeground()
-        return binder
-    }
+    override fun onBind(intent: Intent?): IBinder = binder
+
+    /** Called by the visible Activity after it reaches the foreground. */
+    fun prepareForExternalCalls(): Boolean = ensureMicrophoneReadyForeground()
 
     fun setCallbacks(
         onRegistrationChanged: ((RegistrationState, String) -> Unit)?,
