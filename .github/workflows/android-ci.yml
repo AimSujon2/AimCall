@@ -28,8 +28,35 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
+      - name: Check Maven repository connectivity
+        shell: bash
+        run: |
+          set -u
+          urls=(
+            "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-reflect/2.0.20/kotlin-reflect-2.0.20.pom"
+            "https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.7/asm-9.7.pom"
+            "https://dl.google.com/dl/android/maven2/com/android/tools/build/gradle/8.9.1/gradle-8.9.1.pom"
+          )
+          for url in "${urls[@]}"; do
+            echo "Checking $url"
+            curl --fail --location --silent --show-error --retry 3 --retry-all-errors --retry-delay 2 --output /dev/null --write-out "HTTP %{http_code} in %{time_total}s\\n" "$url"
+          done
       - name: Build debug APK and unsigned release AAB
-        run: gradle --no-daemon :app:assembleDebug :app:bundleRelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            echo "Gradle build attempt $attempt/3"
+            if gradle --no-daemon --refresh-dependencies --stacktrace :app:assembleDebug :app:bundleRelease; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Dependency/build attempt failed; retrying in $((attempt * 15)) seconds."
+              sleep $((attempt * 15))
+            fi
+          done
+          echo "::error::Gradle build failed after 3 attempts."
+          exit 1
       - name: Verify APK output
         id: apk
         shell: bash
