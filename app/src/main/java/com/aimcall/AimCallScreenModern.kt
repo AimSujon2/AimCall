@@ -2,6 +2,7 @@ package com.aimcall
 
 import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.provider.ContactsContract
@@ -12,14 +13,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -38,14 +42,23 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val DialBackground = Color(0xFF07111F)
-private val DialSurface = Color(0xFF122238)
-private val DialRaised = Color(0xFF1B3048)
-private val DialAccent = Color(0xFF54E3C2)
-private val DialText = Color(0xFFF3F7FC)
-private val DialSecondary = Color(0xFF9AAEC3)
-private val DialDanger = Color(0xFFFF657D)
 private data class DialContact(val name: String, val number: String)
+private data class DialPalette(
+    val background: Color, val surface: Color, val raised: Color, val raised2: Color,
+    val accent: Color, val accentSoft: Color, val text: Color, val secondary: Color,
+    val outline: Color, val danger: Color, val headerGlow: Color
+)
+
+private val LightDial = DialPalette(
+    Color(0xFFF4F6FA), Color(0xFFFFFFFF), Color(0xFFEDF1F7), Color(0xFFE4EAF2),
+    Color(0xFF168B78), Color(0xFFDDF4EE), Color(0xFF182331), Color(0xFF758294),
+    Color(0xFFDCE2EA), Color(0xFFE05262), Color(0xFFE1F2EF)
+)
+private val DarkDial = DialPalette(
+    Color(0xFF0D1420), Color(0xFF172232), Color(0xFF202F42), Color(0xFF293A50),
+    Color(0xFF55D9BC), Color(0xFF193D3A), Color(0xFFF2F6FC), Color(0xFF9BAABD),
+    Color(0xFF33465C), Color(0xFFFF7184), Color(0xFF173A40)
+)
 
 @Composable
 fun AimCallScreenModern(
@@ -59,28 +72,30 @@ fun AimCallScreenModern(
     onDisconnect: () -> Unit, onForgetAccount: () -> Unit
 ) {
     val context = LocalContext.current
-    var tab by remember { mutableStateOf("dial") }
-    var number by remember { mutableStateOf("") }
-    var search by remember { mutableStateOf("") }
+    var tab by rememberSaveable { mutableStateOf("dial") }
+    var number by rememberSaveable { mutableStateOf("") }
+    var search by rememberSaveable { mutableStateOf("") }
     var contacts by remember { mutableStateOf<List<DialContact>>(emptyList()) }
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var server by remember { mutableStateOf("103.170.231.10") }
-    var port by remember { mutableStateOf("5060") }
-    var showFields by remember { mutableStateOf(true) }
+    var username by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var server by rememberSaveable { mutableStateOf("103.170.231.10") }
+    var port by rememberSaveable { mutableStateOf("5060") }
+    var showFields by rememberSaveable { mutableStateOf(true) }
     var forgetConfirm by remember { mutableStateOf(false) }
     var clearConfirm by remember { mutableStateOf(false) }
+    var lightTheme by rememberSaveable { mutableStateOf(true) }
     var elapsed by remember { mutableIntStateOf(0) }
+    val p = if (lightTheme) LightDial else DarkDial
     val connected = registrationStatus == RegistrationState.Ok.name
     val active = callStatus !in listOf("IDLE", Call.State.End.name, Call.State.Released.name, Call.State.Error.name)
     val inCall = callStatus == Call.State.StreamsRunning.name
-    val tone = remember { runCatching { ToneGenerator(AudioManager.STREAM_DTMF, 75) }.getOrNull() }
+    val tone = remember { runCatching { ToneGenerator(AudioManager.STREAM_DTMF, 72) }.getOrNull() }
     DisposableEffect(tone) { onDispose { tone?.release() } }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) contacts = loadDialContacts(context)
     }
     LaunchedEffect(tab) {
-        if (tab == "contacts" && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        if (tab == "contacts" && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
             contacts = loadDialContacts(context)
         }
     }
@@ -96,142 +111,309 @@ fun AimCallScreenModern(
             '8' -> ToneGenerator.TONE_DTMF_8; '9' -> ToneGenerator.TONE_DTMF_9
             '*' -> ToneGenerator.TONE_DTMF_S; else -> ToneGenerator.TONE_DTMF_P
         }
-        tone?.startTone(sound, 110)
+        tone?.startTone(sound, 105)
         if (inCall) onSendDtmf(digit) else number += digit
     }
-    Surface(Modifier.fillMaxSize(), color = DialBackground) {
-        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF102B43), DialBackground, Color(0xFF080F1B))))) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
-                    Text("AimCall", color = DialText, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("SMART SIP DIALER", color = DialAccent, fontSize = 9.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+    val matchingContacts = remember(number, contacts) {
+        if (number.isBlank()) emptyList() else contacts.filter {
+            normalizeDial(it.number).contains(normalizeDial(number)) ||
+                it.name.contains(number, ignoreCase = true)
+        }.take(4)
+    }
+
+    Surface(Modifier.fillMaxSize(), color = p.background) {
+        Column(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(listOf(p.headerGlow, p.background, p.background))
+            )
+        ) {
+            // Header and quick theme control
+            Row(
+                Modifier.fillMaxWidth().padding(start = 22.dp, end = 16.dp, top = 15.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("AimCall", color = p.text, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.7).sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(if (connected) p.accent else p.secondary))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (connected) "SIP CONNECTED" else "SMART SIP DIALER", color = p.secondary, fontSize = 9.sp, letterSpacing = 1.7.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
-                Text(if (connected) "● ONLINE" else "● OFFLINE", color = if (connected) DialAccent else DialSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Surface(shape = RoundedCornerShape(30.dp), color = p.surface, tonalElevation = 1.dp) {
+                    Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { lightTheme = true }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.LightMode, "Light theme", tint = if (lightTheme) p.accent else p.secondary)
+                        }
+                        IconButton(onClick = { lightTheme = false }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.DarkMode, "Dark theme", tint = if (!lightTheme) p.accent else p.secondary)
+                        }
+                    }
+                }
             }
+
             if (active) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(17.dp)).background(DialSurface).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.PhoneInTalk, null, tint = DialAccent)
-                    Spacer(Modifier.width(9.dp))
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
+                        .clip(RoundedCornerShape(20.dp)).background(p.surface).padding(horizontal = 13.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(38.dp).clip(CircleShape).background(p.accentSoft), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.PhoneInTalk, null, tint = p.accent)
+                    }
+                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(if (inCall) "Call connected" else if (callStatus == Call.State.IncomingReceived.name) "Incoming call" else "Calling…", color = DialText, fontWeight = FontWeight.SemiBold)
-                        Text(if (inCall) showDuration(elapsed) else callMessage, color = DialSecondary, fontSize = 11.sp)
+                        Text(if (inCall) "Call connected" else if (callStatus == Call.State.IncomingReceived.name) "Incoming call" else "Calling…", color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(if (inCall) showDuration(elapsed) else callMessage, color = p.secondary, fontSize = 11.sp)
                     }
-                    if (callStatus == Call.State.IncomingReceived.name) IconButton(onClick = onAnswer) { Icon(Icons.Default.Call, "Answer", tint = DialAccent) }
-                    IconButton(onClick = onHangUp) { Icon(Icons.Default.CallEnd, "End call", tint = DialDanger) }
+                    if (callStatus == Call.State.IncomingReceived.name) IconButton(onClick = onAnswer) { Icon(Icons.Default.Call, "Answer", tint = p.accent) }
+                    IconButton(onClick = onHangUp) { Icon(Icons.Default.CallEnd, "End call", tint = p.danger) }
                 }
-                if (inCall) Row(Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = isMuted, onClick = onToggleMute, label = { Text(if (isMuted) "Muted" else "Mute") }, leadingIcon = { Icon(if (isMuted) Icons.Default.MicOff else Icons.Default.Mic, null) })
-                    audioEndpoints.forEach { ep -> FilterChip(selected = ep.id == currentAudioEndpointId, onClick = { onSelectAudioEndpoint(ep.id) }, label = { Text(ep.name.take(12)) }) }
+                if (inCall) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = isMuted, onClick = onToggleMute, label = { Text(if (isMuted) "Muted" else "Mute") }, leadingIcon = { Icon(if (isMuted) Icons.Default.MicOff else Icons.Default.Mic, null) })
+                        audioEndpoints.forEach { ep -> FilterChip(selected = ep.id == currentAudioEndpointId, onClick = { onSelectAudioEndpoint(ep.id) }, label = { Text(ep.name.take(12)) }) }
+                    }
                 }
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (tab) {
-                    "dial" -> Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(if (inCall) "IN-CALL KEYPAD" else "ENTER NUMBER", color = DialSecondary, fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(DialSurface).padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (number.isBlank()) "Enter phone number" else number, Modifier.weight(1f), color = if (number.isBlank()) DialSecondary else DialText, fontSize = 24.sp, maxLines = 1)
-                            IconButton(onClick = { if (number.isNotEmpty()) number = number.dropLast(1) }) { Icon(Icons.Default.Backspace, "Delete", tint = DialSecondary) }
+
+            when (tab) {
+                "dial" -> {
+                    // Number field and live contact suggestions stay above the keypad.
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp)) {
+                        Text(if (inCall) "IN-CALL KEYPAD" else "DIAL A NUMBER", color = p.secondary, fontSize = 10.sp, letterSpacing = 1.8.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(7.dp))
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.surface)
+                                .padding(start = 17.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(if (number.isBlank()) "Who do you want to call?" else number, color = if (number.isBlank()) p.secondary else p.text, fontSize = if (number.length > 15) 22.sp else 28.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                                Text(if (number.isBlank()) "Enter a number or search your contacts" else "Phone number", color = p.secondary, fontSize = 10.sp)
+                            }
+                            if (number.isNotEmpty()) {
+                                IconButton(onClick = { number = number.dropLast(1) }) { Icon(Icons.Default.Backspace, "Delete last digit", tint = p.secondary) }
+                                IconButton(onClick = { number = "" }) { Icon(Icons.Default.Close, "Clear number", tint = p.secondary) }
+                            }
                         }
+                        if (number.isNotBlank()) {
+                            Spacer(Modifier.height(7.dp))
+                            Surface(
+                                Modifier.fillMaxWidth().heightIn(max = 128.dp),
+                                shape = RoundedCornerShape(18.dp), color = p.surface, tonalElevation = 1.dp
+                            ) {
+                                if (matchingContacts.isNotEmpty()) {
+                                    Column(Modifier.padding(horizontal = 12.dp, vertical = 5.dp)) {
+                                        matchingContacts.forEach { person ->
+                                            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Box(Modifier.size(32.dp).clip(CircleShape).background(p.accentSoft), contentAlignment = Alignment.Center) {
+                                                    Text(person.name.take(1).uppercase(), color = p.accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                                }
+                                                Spacer(Modifier.width(9.dp))
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(person.name, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1)
+                                                    Text(person.number, color = p.secondary, fontSize = 10.sp, maxLines = 1)
+                                                }
+                                                IconButton(onClick = { if (connected && !active) onCall(person.number) else number = person.number }, modifier = Modifier.size(36.dp)) {
+                                                    Icon(Icons.Default.Call, "Call ${person.name}", tint = p.accent, modifier = Modifier.size(19.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.Search, null, tint = p.secondary, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) "No matching contact. You can call this number." else "Allow Contacts access to see matching names.",
+                                            color = p.secondary, fontSize = 11.sp, modifier = Modifier.weight(1f)
+                                        )
+                                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                                            TextButton(onClick = { permission.launch(Manifest.permission.READ_CONTACTS) }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("Allow", color = p.accent, fontSize = 11.sp) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.weight(1f, fill = true))
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 26.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         listOf("123", "456", "789", "*0#").forEach { row ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 row.forEach { digit ->
-                                    Column(Modifier.weight(1f).height(66.dp).clip(RoundedCornerShape(19.dp)).background(Brush.verticalGradient(listOf(DialRaised, DialSurface))).clickable { pressKey(digit) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                        Text(digit.toString(), color = DialText, fontSize = 25.sp, fontWeight = FontWeight.Medium)
-                                        val letters = when (digit) { '2' -> "ABC"; '3' -> "DEF"; '4' -> "GHI"; '5' -> "JKL"; '6' -> "MNO"; '7' -> "PQRS"; '8' -> "TUV"; '9' -> "WXYZ"; '0' -> "+"; else -> "" }
-                                        if (letters.isNotEmpty()) Text(letters, color = DialSecondary, fontSize = 8.sp, letterSpacing = 1.sp)
+                                    val letters = when (digit) { '2' -> "ABC"; '3' -> "DEF"; '4' -> "GHI"; '5' -> "JKL"; '6' -> "MNO"; '7' -> "PQRS"; '8' -> "TUV"; '9' -> "WXYZ"; '0' -> "+"; else -> "" }
+                                    Column(
+                                        Modifier.weight(1f).height(58.dp).clip(RoundedCornerShape(19.dp))
+                                            .background(Brush.verticalGradient(listOf(p.surface, p.raised)))
+                                            .clickable { pressKey(digit) },
+                                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Text(digit.toString(), color = p.text, fontSize = 24.sp, fontWeight = FontWeight.Medium, lineHeight = 25.sp)
+                                        if (letters.isNotEmpty()) Text(letters, color = p.secondary, fontSize = 8.sp, letterSpacing = 1.4.sp, lineHeight = 10.sp)
                                     }
                                 }
                             }
                         }
-                        Box(Modifier.size(66.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF65E8C7), Color(0xFF16A889)))).clickable(enabled = connected && number.isNotBlank() && !active) { onCall(number.trim()) }, contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Call, "Call", tint = Color(0xFF06251F), modifier = Modifier.size(29.dp))
-                        }
-                        if (!connected) Text("Connect your SIP account in Settings to call.", color = DialSecondary, fontSize = 11.sp)
-                    }
-                    "contacts" -> Column(Modifier.fillMaxSize().padding(17.dp)) {
-                        Text("Contacts", color = DialText, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                        OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search contacts") }, singleLine = true, colors = dialFieldColors())
-                        val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                        if (!allowed) {
-                            Text("Allow access to browse and call your phone contacts.", color = DialSecondary, modifier = Modifier.padding(12.dp))
-                            Button(onClick = { permission.launch(Manifest.permission.READ_CONTACTS) }) { Text("Allow contacts") }
-                        } else {
-                            LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                items(contacts.filter { it.name.contains(search, true) || it.number.contains(search) }) { person ->
-                                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(DialSurface).clickable { number = person.number; tab = "dial" }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f)) { Text(person.name, color = DialText, fontWeight = FontWeight.SemiBold); Text(person.number, color = DialSecondary, fontSize = 12.sp) }
-                                        IconButton(onClick = { number = person.number; tab = "dial"; if (connected && !active) onCall(person.number) }) { Icon(Icons.Default.Call, "Call contact", tint = DialAccent) }
-                                    }
-                                }
-                            }
+                        Row(Modifier.fillMaxWidth().padding(top = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                            Spacer(Modifier.weight(1f))
+                            Box(
+                                Modifier.size(58.dp).clip(CircleShape)
+                                    .background(Brush.linearGradient(listOf(Color(0xFF28B99B), Color(0xFF087C6A))))
+                                    .clickable(enabled = inCall || (connected && number.isNotBlank() && !active)) {
+                                        if (inCall) onSendDtmf('#') else onCall(number.trim())
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) { Icon(Icons.Default.Call, "Call", tint = Color.White, modifier = Modifier.size(26.dp)) }
+                            Spacer(Modifier.weight(1f))
                         }
                     }
-                    "recents" -> Column(Modifier.fillMaxSize().padding(17.dp)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column { Text("Recent calls", color = DialText, fontSize = 23.sp, fontWeight = FontWeight.Bold); Text(callHistory.size.toString() + " saved calls", color = DialSecondary, fontSize = 11.sp) }
-                            TextButton(onClick = onExportCallHistory) { Text("EXPORT", color = DialAccent) }
-                        }
+                }
+                "contacts" -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)) {
+                    Text("Contacts", color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    Text("People saved on this phone", color = p.secondary, fontSize = 12.sp)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search name or number") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, colors = dialFieldColors(p))
+                    val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+                    if (!allowed) {
+                        Text("Allow access to browse and call your phone contacts.", color = p.secondary, modifier = Modifier.padding(12.dp))
+                        Button(onClick = { permission.launch(Manifest.permission.READ_CONTACTS) }) { Text("Allow contacts") }
+                    } else {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            items(callHistory) { entry ->
-                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(DialSurface).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(entry.address, color = DialText, fontWeight = FontWeight.SemiBold)
-                                        Text(entry.direction + " • " + entry.result + " • " + showDuration(entry.durationSeconds.toInt()), color = DialSecondary, fontSize = 10.sp)
-                                        Text(SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(entry.timestamp)), color = DialSecondary, fontSize = 10.sp)
-                                    }
-                                    IconButton(onClick = { number = entry.address.substringAfter(':').substringBefore('@'); tab = "dial" }) { Icon(Icons.Default.Call, "Call back", tint = DialAccent) }
-                                    IconButton(onClick = { onCopyCallAddress(entry.address) }) { Icon(Icons.Default.ContentCopy, "Copy", tint = DialSecondary) }
-                                }
+                            items(contacts.filter { it.name.contains(search, true) || it.number.contains(search) }, key = { it.number }) { person ->
+                                ContactRow(person, p, onPick = { number = person.number; tab = "dial" }, onCall = { if (connected && !active) onCall(person.number) else { number = person.number; tab = "dial" } })
                             }
                         }
                     }
-                    else -> Column(Modifier.fillMaxSize().padding(17.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Settings", color = DialText, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                        Text(registrationMessage, color = if (connected) DialAccent else DialSecondary, fontSize = 12.sp)
-                        OutlinedButton(onClick = { showFields = !showFields }, modifier = Modifier.fillMaxWidth()) { Text(if (showFields) "Hide SIP account" else "Edit SIP account") }
-                        if (showFields) {
-                            OutlinedTextField(username, { username = it }, label = { Text("SIP username") }, modifier = Modifier.fillMaxWidth(), singleLine = true, colors = dialFieldColors())
-                            OutlinedTextField(password, { password = it }, label = { Text("SIP password") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation(), colors = dialFieldColors())
-                            OutlinedTextField(server, { server = it }, label = { Text("SIP server") }, modifier = Modifier.fillMaxWidth(), singleLine = true, colors = dialFieldColors())
-                            OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, label = { Text("SIP port") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = dialFieldColors())
-                            Button(onClick = { port.toIntOrNull()?.let { onRegister(username.trim(), password, server.trim(), it) } }, enabled = !connected && username.isNotBlank() && password.isNotBlank() && server.isNotBlank() && (port.toIntOrNull()?.let { it in 1..65535 } == true), modifier = Modifier.fillMaxWidth()) { Text("Connect account") }
+                }
+                "recents" -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Recent calls", color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                            Text("${callHistory.size} saved calls", color = p.secondary, fontSize = 11.sp)
                         }
-                        OutlinedButton(onClick = onReconnectAccount, enabled = !active, modifier = Modifier.fillMaxWidth()) { Text("Reconnect saved account") }
-                        OutlinedButton(onClick = onDisconnect, enabled = connected && !active, modifier = Modifier.fillMaxWidth()) { Text("Disconnect account") }
-                        OutlinedButton(onClick = { forgetConfirm = true }, enabled = !active, modifier = Modifier.fillMaxWidth()) { Text("Forget saved account", color = DialDanger) }
-                        HorizontalDivider(color = DialRaised)
-                        Text("Privacy & data", color = DialText, fontWeight = FontWeight.SemiBold)
-                        Text("SIP credentials and call history stay in encrypted local app storage.", color = DialSecondary, fontSize = 12.sp)
-                        OutlinedButton(onClick = { clearConfirm = true }, enabled = callHistory.isNotEmpty()) { Text("Clear call history") }
+                        TextButton(onClick = onExportCallHistory) { Text("EXPORT", color = p.accent) }
+                    }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        items(callHistory) { entry ->
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(p.surface).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(entry.address, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text(entry.direction + " • " + entry.result + " • " + showDuration(entry.durationSeconds.toInt()), color = p.secondary, fontSize = 10.sp)
+                                    Text(SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(entry.timestamp)), color = p.secondary, fontSize = 10.sp)
+                                }
+                                IconButton(onClick = { number = entry.address.substringAfter(':').substringBefore('@'); tab = "dial" }) { Icon(Icons.Default.Call, "Call back", tint = p.accent) }
+                                IconButton(onClick = { onCopyCallAddress(entry.address) }) { Icon(Icons.Default.ContentCopy, "Copy", tint = p.secondary) }
+                            }
+                        }
+                    }
+                }
+                else -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Settings", color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    Text("Make AimCall feel right for you", color = p.secondary, fontSize = 12.sp)
+                    Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) { Text("Appearance", color = p.text, fontWeight = FontWeight.SemiBold); Text("Choose your preferred theme", color = p.secondary, fontSize = 11.sp) }
+                            FilterChip(selected = lightTheme, onClick = { lightTheme = true }, label = { Text("Light") }, leadingIcon = { Icon(Icons.Default.LightMode, null) })
+                            Spacer(Modifier.width(5.dp))
+                            FilterChip(selected = !lightTheme, onClick = { lightTheme = false }, label = { Text("Dark") }, leadingIcon = { Icon(Icons.Default.DarkMode, null) })
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("SIP ACCOUNT", color = p.accent, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+                            Text(registrationMessage, color = p.secondary, fontSize = 12.sp)
+                            TextButton(onClick = { showFields = !showFields }) { Text(if (showFields) "Hide account details" else "Edit account details", color = p.accent) }
+                            if (showFields) {
+                                OutlinedTextField(username, { username = it }, label = { Text("SIP username") }, modifier = Modifier.fillMaxWidth(), singleLine = true, colors = dialFieldColors(p))
+                                OutlinedTextField(password, { password = it }, label = { Text("SIP password") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation(), colors = dialFieldColors(p))
+                                OutlinedTextField(server, { server = it }, label = { Text("SIP server") }, modifier = Modifier.fillMaxWidth(), singleLine = true, colors = dialFieldColors(p))
+                                OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, label = { Text("SIP port") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = dialFieldColors(p))
+                                Button(onClick = { port.toIntOrNull()?.let { onRegister(username.trim(), password, server.trim(), it) } }, enabled = !connected && username.isNotBlank() && password.isNotBlank() && server.isNotBlank() && (port.toIntOrNull()?.let { it in 1..65535 } == true), modifier = Modifier.fillMaxWidth()) { Text("Connect account") }
+                            }
+                            OutlinedButton(onClick = onReconnectAccount, enabled = !active, modifier = Modifier.fillMaxWidth()) { Text("Reconnect saved account") }
+                            OutlinedButton(onClick = onDisconnect, enabled = connected && !active, modifier = Modifier.fillMaxWidth()) { Text("Disconnect account") }
+                            OutlinedButton(onClick = { forgetConfirm = true }, enabled = !active, modifier = Modifier.fillMaxWidth()) { Text("Forget saved account", color = p.danger) }
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text("PRIVACY & DATA", color = p.accent, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+                            Text("SIP credentials and call history stay in local app storage.", color = p.secondary, fontSize = 12.sp)
+                            OutlinedButton(onClick = { clearConfirm = true }, enabled = callHistory.isNotEmpty()) { Text("Clear call history") }
+                        }
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().background(Color(0xF20B1726)).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                DialNav("dial", "Dial", Icons.Default.Dialpad, tab) { tab = it }
-                DialNav("contacts", "Contacts", Icons.Default.Contacts, tab) { tab = it }
-                DialNav("recents", "Recents", Icons.Default.History, tab) { tab = it }
-                DialNav("settings", "Settings", Icons.Default.Settings, tab) { tab = it }
+
+            // Persistent floating-style navigation dock
+            Row(
+                Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 8.dp)
+                    .clip(RoundedCornerShape(24.dp)).background(p.surface).padding(vertical = 5.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically
+            ) {
+                DialNav("dial", "Keypad", Icons.Default.Dialpad, tab, p) { tab = it }
+                DialNav("contacts", "Contacts", Icons.Default.Contacts, tab, p) { tab = it }
+                DialNav("recents", "Recents", Icons.Default.History, tab, p) { tab = it }
+                DialNav("settings", "Settings", Icons.Default.Settings, tab, p) { tab = it }
             }
         }
     }
-    if (forgetConfirm) AlertDialog(onDismissRequest = { forgetConfirm = false }, title = { Text("Forget SIP account?") }, text = { Text("Remove the saved SIP login from this device?") }, confirmButton = { TextButton(onClick = { onForgetAccount(); username = ""; password = ""; forgetConfirm = false }) { Text("Forget", color = DialDanger) } }, dismissButton = { TextButton(onClick = { forgetConfirm = false }) { Text("Cancel") } })
-    if (clearConfirm) AlertDialog(onDismissRequest = { clearConfirm = false }, title = { Text("Clear call history?") }, confirmButton = { TextButton(onClick = { onClearCallHistory(); clearConfirm = false }) { Text("Clear", color = DialDanger) } }, dismissButton = { TextButton(onClick = { clearConfirm = false }) { Text("Cancel") } })
+
+    if (forgetConfirm) AlertDialog(
+        onDismissRequest = { forgetConfirm = false }, title = { Text("Forget SIP account?") },
+        text = { Text("Remove the saved SIP login from this device?") },
+        confirmButton = { TextButton(onClick = { onForgetAccount(); username = ""; password = ""; forgetConfirm = false }) { Text("Forget", color = p.danger) } },
+        dismissButton = { TextButton(onClick = { forgetConfirm = false }) { Text("Cancel") } }
+    )
+    if (clearConfirm) AlertDialog(
+        onDismissRequest = { clearConfirm = false }, title = { Text("Clear call history?") },
+        confirmButton = { TextButton(onClick = { onClearCallHistory(); clearConfirm = false }) { Text("Clear", color = p.danger) } },
+        dismissButton = { TextButton(onClick = { clearConfirm = false }) { Text("Cancel") } }
+    )
 }
 
 @Composable
-private fun DialNav(id: String, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, current: String, onClick: (String) -> Unit) {
-    val selected = id == current
-    Column(Modifier.width(76.dp).clip(RoundedCornerShape(12.dp)).clickable { onClick(id) }.padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, tint = if (selected) DialAccent else DialSecondary, modifier = Modifier.size(21.dp))
-        Text(label, color = if (selected) DialAccent else DialSecondary, fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+private fun ContactRow(person: DialContact, p: DialPalette, onPick: () -> Unit, onCall: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(p.surface).clickable { onPick() }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(39.dp).clip(CircleShape).background(p.accentSoft), contentAlignment = Alignment.Center) {
+            Text(person.name.take(1).uppercase(), color = p.accent, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(person.name, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(person.number, color = p.secondary, fontSize = 11.sp)
+        }
+        IconButton(onClick = onCall) { Icon(Icons.Default.Call, "Call ${person.name}", tint = p.accent) }
     }
 }
+
 @Composable
-private fun dialFieldColors() = OutlinedTextFieldDefaults.colors(focusedBorderColor = DialAccent, unfocusedBorderColor = DialRaised, focusedLabelColor = DialAccent, unfocusedLabelColor = DialSecondary, cursorColor = DialAccent, focusedTextColor = DialText, unfocusedTextColor = DialText)
+private fun DialNav(id: String, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, current: String, p: DialPalette, onClick: (String) -> Unit) {
+    val selected = id == current
+    Column(Modifier.width(76.dp).clip(RoundedCornerShape(17.dp)).clickable { onClick(id) }.padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.clip(RoundedCornerShape(14.dp)).background(if (selected) p.accentSoft else Color.Transparent).padding(horizontal = 15.dp, vertical = 4.dp)
+        ) { Icon(icon, null, tint = if (selected) p.accent else p.secondary, modifier = Modifier.size(19.dp)) }
+        Text(label, color = if (selected) p.accent else p.secondary, fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun dialFieldColors(p: DialPalette) = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = p.accent, unfocusedBorderColor = p.outline, focusedLabelColor = p.accent,
+    unfocusedLabelColor = p.secondary, cursorColor = p.accent, focusedTextColor = p.text,
+    unfocusedTextColor = p.text, focusedContainerColor = p.surface, unfocusedContainerColor = p.surface
+)
+
 private fun loadDialContacts(context: Context): List<DialContact> {
     val values = linkedMapOf<String, DialContact>()
     runCatching {
-        context.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER), null, null, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC")?.use { cursor ->
+        context.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+            null, null, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
+        )?.use { cursor ->
             val nameColumn = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
             val numberColumn = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
             while (cursor.moveToNext()) {
@@ -243,9 +425,10 @@ private fun loadDialContacts(context: Context): List<DialContact> {
     }
     return values.values.toList()
 }
+private fun normalizeDial(value: String) = value.filter(Char::isDigit)
 private fun showDuration(total: Int): String {
     val hours = total / 3600
     val minutes = (total % 3600) / 60
     val seconds = total % 60
-    return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%02d:%02d".format(minutes, seconds)
+    return if (hours > 0) "%d:%02d:%02d".format(minutes / 60, minutes % 60, seconds) else "%02d:%02d".format(minutes, seconds)
 }
