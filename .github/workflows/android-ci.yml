@@ -41,6 +41,7 @@ jobs:
             exit 1
           fi
           echo "path=${APKS[0]}" >> "$GITHUB_OUTPUT"
+          sha256sum "${APKS[0]}" > "${APKS[0]}.sha256"
       - name: Publish direct APK download
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
@@ -54,5 +55,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: aimcall-arm64-apk
-          path: ${{ steps.apk.outputs.path }}
+          path: |
+            ${{ steps.apk.outputs.path }}
+            ${{ steps.apk.outputs.path }}.sha256
           if-no-files-found: error
