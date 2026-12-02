@@ -120,6 +120,9 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread { callHistory = entries }
                 }
             )
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                sipService?.prepareForExternalCalls()
+            }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -323,6 +326,11 @@ class MainActivity : ComponentActivity() {
 
     private fun hasMicrophonePermission(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    override fun onResume() {
+        super.onResume()
+        if (serviceBound) sipService?.prepareForExternalCalls()
+    }
 
     override fun onDestroy() {
         sipService?.setCallbacks(null, null, null, null)
