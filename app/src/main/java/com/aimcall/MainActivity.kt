@@ -114,6 +114,8 @@ class MainActivity : ComponentActivity() {
                             if (address.isNotBlank() && address != currentCallAddress) {
                                 currentCallAddress = address
                                 currentCallNote = runCatching { callNotesStore.getNote(address) }.getOrDefault("")
+                                recordingFilePath = ""
+                                isRecording = false
                             }
                         }
                         callStatus = state?.name ?: "IDLE"
