@@ -23,6 +23,11 @@ android {
         versionCode = 4
         versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // AimCall currently targets 64-bit Android devices. Exclude the bundled 32-bit ZXing binary, which is not 16 KB ELF-page aligned.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     buildFeatures { compose = true }
