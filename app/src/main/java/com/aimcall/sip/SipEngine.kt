@@ -13,6 +13,7 @@ import org.linphone.core.Call
 import org.linphone.core.Factory
 import org.linphone.core.RegistrationState
 import org.linphone.core.TransportType
+import androidx.core.telecom.CallEndpointCompat
 import java.io.File
 
 /**
@@ -33,6 +34,7 @@ class SipEngine(
     private var registeredDomain: String? = null
     private var recordingFile: File? = null
     private var recordingActive = false
+    @Volatile private var requestedTelecomEndpointType: Int? = null
 
     private val listener = object : CoreListenerStub() {
         override fun onAudioDevicesListUpdated(core: Core) {
@@ -42,6 +44,7 @@ class SipEngine(
                     "defaultInput=${core.defaultInputAudioDevice?.deviceName}; " +
                     "defaultOutput=${core.defaultOutputAudioDevice?.deviceName}"
             )
+            requestedTelecomEndpointType?.let { applyTelecomOutputRoute(core, activeCall ?: core.currentCall, it) }
         }
 
         override fun onAudioDeviceChanged(core: Core, audioDevice: AudioDevice) {
@@ -77,6 +80,7 @@ class SipEngine(
                 }
                 core.setMicEnabled(true)
                 call.setMicrophoneMuted(false)
+                requestedTelecomEndpointType?.let { applyTelecomOutputRoute(core, call, it) }
                 logCaptureDiagnostics(core, call, "StreamsRunning")
             }
             if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) {
@@ -308,7 +312,36 @@ class SipEngine(
 
     /** Record AndroidX Core-Telecom's endpoint without overriding Linphone's device selection. */
     fun syncTelecomAudioEndpoint(endpointType: Int) {
-        Log.i(TAG, "AndroidX Telecom endpoint type=$endpointType; devices=${core?.let(::describeAudioDevices)}")
+        requestedTelecomEndpointType = endpointType
+        val sipCore = core ?: return
+        applyTelecomOutputRoute(sipCore, activeCall ?: sipCore.currentCall, endpointType)
+    }
+
+    private fun applyTelecomOutputRoute(sipCore: Core, call: Call?, endpointType: Int) {
+        if (call == null || (call.state != Call.State.StreamsRunning && call.state != Call.State.Paused)) {
+            Log.i(TAG, "Audio route queued: endpoint=$endpointType; callState=${call?.state}")
+            return
+        }
+        val wantedTypes = when (endpointType) {
+            CallEndpointCompat.TYPE_EARPIECE -> listOf(AudioDevice.Type.Earpiece)
+            CallEndpointCompat.TYPE_SPEAKER -> listOf(AudioDevice.Type.Speaker)
+            CallEndpointCompat.TYPE_BLUETOOTH -> listOf(AudioDevice.Type.Bluetooth, AudioDevice.Type.BluetoothA2DP, AudioDevice.Type.HearingAid)
+            CallEndpointCompat.TYPE_WIRED_HEADSET -> listOf(AudioDevice.Type.Headset, AudioDevice.Type.Headphones)
+            CallEndpointCompat.TYPE_STREAMING -> listOf(AudioDevice.Type.Hdmi, AudioDevice.Type.AuxLine, AudioDevice.Type.GenericUsb)
+            else -> emptyList()
+        }
+        val output = sipCore.extendedAudioDevices.firstOrNull { device ->
+            device.type in wantedTypes && device.hasCapability(AudioDevice.Capabilities.CapabilityPlay)
+        }
+        if (output == null) {
+            Log.w(TAG, "No Linphone output for Telecom endpoint=$endpointType; available=${describeAudioDevices(sipCore)}")
+            return
+        }
+        runCatching {
+            sipCore.setDefaultOutputAudioDevice(output)
+            call.setOutputAudioDevice(output)
+            Log.i(TAG, "Applied Telecom endpoint=$endpointType to Linphone output=${output.deviceName}; type=${output.type}")
+        }.onFailure { Log.e(TAG, "Could not apply Telecom audio endpoint=$endpointType", it) }
     }
 
     /**
