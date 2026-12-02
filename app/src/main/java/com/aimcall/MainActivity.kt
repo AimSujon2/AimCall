@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
     private var callStatus by mutableStateOf("IDLE")
     private var callMessage by mutableStateOf("Ready when you are")
     private var isMuted by mutableStateOf(false)
+    private var isSpeakerOn by mutableStateOf(false)
     private var isHeld by mutableStateOf(false)
     private var audioEndpoints by mutableStateOf<List<AudioEndpoint>>(emptyList())
     private var currentAudioEndpointId by mutableStateOf<String?>(null)
@@ -124,6 +125,7 @@ class MainActivity : ComponentActivity() {
                         if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) {
                             isRecording = false
                             isMuted = false
+                            isSpeakerOn = false
                             isHeld = false
                         }
                     }
@@ -132,6 +134,7 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread {
                         audioEndpoints = endpoints
                         currentAudioEndpointId = current?.id
+                        isSpeakerOn = current?.type == CallEndpointCompat.TYPE_SPEAKER
                     }
                 },
                 onHistoryChanged = { entries ->
@@ -183,6 +186,7 @@ class MainActivity : ComponentActivity() {
                     callStatus = callStatus,
                     callMessage = callMessage,
                     isMuted = isMuted,
+                    isSpeakerOn = isSpeakerOn,
                     isHeld = isHeld,
                     audioEndpoints = audioEndpoints,
                     currentAudioEndpointId = currentAudioEndpointId,
@@ -265,6 +269,15 @@ class MainActivity : ComponentActivity() {
                             isMuted = next
                         } catch (error: Exception) {
                             callMessage = error.message ?: "Could not change microphone state"
+                        }
+                    },
+                    onToggleSpeaker = {
+                        try {
+                            val next = !isSpeakerOn
+                            checkNotNull(sipService) { "SIP service is starting" }.setSpeakerEnabled(next)
+                            isSpeakerOn = next
+                        } catch (error: Exception) {
+                            callMessage = error.message ?: "Could not change speaker output"
                         }
                     },
                     onCall = { destination ->
