@@ -91,6 +91,8 @@ class MainActivity : ComponentActivity() {
     private var callHistory by mutableStateOf<List<CallHistoryEntry>>(emptyList())
     private var currentCallAddress by mutableStateOf("")
     private var currentCallNote by mutableStateOf("")
+    private var isRecording by mutableStateOf(false)
+    private var recordingFilePath by mutableStateOf("")
     private val callNotesStore by lazy { CallNotesStore(this) }
 
     private val serviceConnection = object : ServiceConnection {
@@ -118,6 +120,7 @@ class MainActivity : ComponentActivity() {
                         callMessage = message
                         isHeld = state == Call.State.Paused
                         if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) {
+                            isRecording = false
                             isMuted = false
                             isHeld = false
                         }
@@ -183,6 +186,21 @@ class MainActivity : ComponentActivity() {
                     currentAudioEndpointId = currentAudioEndpointId,
                     callHistory = callHistory,
                     currentCallNote = currentCallNote,
+                    isRecording = isRecording,
+                    recordingFilePath = recordingFilePath,
+                    onToggleRecording = {
+                        try {
+                            if (isRecording) {
+                                recordingFilePath = checkNotNull(sipService) { "SIP service is starting" }.stopCallRecording().orEmpty()
+                                isRecording = false
+                            } else {
+                                recordingFilePath = checkNotNull(sipService) { "SIP service is starting" }.startCallRecording()
+                                isRecording = true
+                            }
+                        } catch (error: Exception) {
+                            callMessage = error.message ?: "Could not change recording state"
+                        }
+                    },
                     onSaveCallNote = { note ->
                         currentCallNote = note
                         runCatching { callNotesStore.saveNote(currentCallAddress, note) }
