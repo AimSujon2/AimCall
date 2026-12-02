@@ -269,6 +269,7 @@ fun AimCallScreenModern(
                             Spacer(Modifier.weight(1f))
                         }
                     }
+                }
                 "contacts" -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)) {
                     Text("Contacts", color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
                     Text("People saved on this phone", color = p.secondary, fontSize = 12.sp)
