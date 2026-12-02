@@ -13,7 +13,7 @@ AimCall is an Android SIP softphone built with Kotlin, Jetpack Compose, and the 
 - External Telecom calls use Telecom-owned audio routing; registration wait has a timeout and cancellation path.
 - Active-call foreground notification with call actions and a partial wake lock.
 - HyperOS-inspired Compose dialer with light/dark themes, bottom keypad, contact suggestions, contacts, and a dedicated in-call screen.
-- In-call controls: hold/resume, mute, DTMF keypad, audio endpoint selection, and encrypted per-number call notes.
+- In-call controls: hold/resume, mute, DTMF keypad, audio endpoint selection, opt-in SIP recording, and encrypted per-number call notes.
 - Encrypted call history (up to 200 records), search, filters, sorting, redial, copy, per-entry delete, clear-all, and CSV sharing.
 - GitHub Actions workflow for debug APK builds.
 
@@ -22,7 +22,7 @@ AimCall is an Android SIP softphone built with Kotlin, Jetpack Compose, and the 
 - A successful CI build does not prove audio, Bluetooth routing, screen-off continuity, or background behavior on a physical device. These must be tested on the target phone.
 - Incoming-call delivery after the app process is killed is not guaranteed. Provider-supported push integration has not been confirmed.
 - The current CI release APK is signed with the Android debug signing configuration for sideload testing. A private production signing key and reproducible release-signing process are still pending.
-- Call recording is not enabled in this build. The in-call UI explicitly marks recording as unavailable.
+- Call recording is manual opt-in and saved under the app-specific Music/AimCall folder. Users must obtain the other party's consent before recording.
 - SIP port 5060 is a configurable initial default and should be confirmed with the SIP provider.
 
 See [the technical review and phased roadmap](docs/TECHNICAL_REVIEW_AND_ROADMAP.md) for the remaining work and test plan.
