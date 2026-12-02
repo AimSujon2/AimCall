@@ -52,7 +52,46 @@ jobs:
         run: |
           set -euo pipefail
           AAB="app/build/outputs/bundle/release/app-release.aab"
-          mapfile -t NATIVE_LIBS < <(unzip -Z1 "$AAB" | grep -E '\\.so$' || true)
+          mapfile -t NATIVE_LIBS < <(unzip -Z1 "$AAB" | grep -E '\.so || true)
+          if [ "${#NATIVE_LIBS[@]}" -eq 0 ]; then
+            echo "No native shared libraries found in the bundle."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/aimcall-native-check"
+          for entry in "${NATIVE_LIBS[@]}"; do
+            so="$RUNNER_TEMP/aimcall-native-check/$(basename "$entry")"
+            unzip -p "$AAB" "$entry" > "$so"
+            while IFS= read -r alignment; do
+              value=$((alignment))
+              if (( value < 16384 )); then
+                echo "::error::16 KB page-size incompatible ELF segment: $entry has LOAD alignment $alignment"
+                exit 1
+              fi
+            done < <(readelf -l "$so" | awk '$1 == "LOAD" { print $NF }')
+          done
+          echo "All bundled native libraries have 16 KB-compatible LOAD alignment."
+      - name: Verify signed AAB and checksum
+        id: bundle
+        shell: bash
+        run: |
+          AAB="app/build/outputs/bundle/release/app-release.aab"
+          test -s "$AAB"
+          jarsigner -verify -verbose -certs "$AAB" 2>&1 | tee "$RUNNER_TEMP/aab-signature-check.txt"
+          grep -qi "jar verified" "$RUNNER_TEMP/aab-signature-check.txt"
+          sha256sum "$AAB" > "$AAB.sha256"
+          echo "path=$AAB" >> "$GITHUB_OUTPUT"
+      - name: Upload Play Store bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: aimcall-play-release-v${{ github.run_number }}
+          path: |
+            ${{ steps.bundle.outputs.path }}
+            ${{ steps.bundle.outputs.path }}.sha256
+          if-no-files-found: error
+      - name: Remove temporary signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/aimcall-upload.jks"
+ || true)
           if [ "${#NATIVE_LIBS[@]}" -eq 0 ]; then
             echo "No native shared libraries found in the bundle."
             exit 1
