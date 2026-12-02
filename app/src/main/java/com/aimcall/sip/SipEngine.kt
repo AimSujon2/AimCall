@@ -127,7 +127,7 @@ class SipEngine(
         }
     }
 
-    fun makeCall(destination: String) {
+    fun makeCall(destination: String, telecomManagedAudio: Boolean = false) {
         val sipCore = core ?: error("Connect the SIP account first")
         require(destination.isNotBlank()) { "Enter a phone number or SIP address" }
         check(account != null) { "SIP account is not ready" }
@@ -140,10 +140,14 @@ class SipEngine(
         }
         val address = factory.createAddress(target) ?: error("Invalid destination")
 
-        // Liblinphone requires its audio session to be configured when an outgoing
-        // call is started, including calls initiated through Android Telecom.
-        // Telecom still owns the system call UI and endpoint arbitration.
-        sipCore.configureAudioSession()
+        // Android Telecom owns AudioManager mode, focus, mute and route selection
+        // for ConnectionService calls. Reconfiguring Linphone's audio session here
+        // can override the system-managed call audio path.
+        if (telecomManagedAudio) {
+            Log.i(TAG, "External Telecom call: leaving Android audio session configuration to Telecom")
+        } else {
+            sipCore.configureAudioSession()
+        }
         sipCore.setMicEnabled(true)
         val callParams = sipCore.createCallParams(null)
             ?: error("Could not create call audio parameters")
@@ -158,13 +162,16 @@ class SipEngine(
         activeCall = call
     }
 
-    fun answerCall() {
+    fun answerCall(telecomManagedAudio: Boolean = false) {
         val sipCore = core ?: error("Connect the SIP account first")
         val call = activeCall ?: sipCore.currentCall ?: error("No incoming call")
-        // Liblinphone requires audio-session setup from the incoming-answer path.
-        // Avoid forcing a specific device: Android/Linphone detect wired and
-        // Bluetooth routes dynamically and keep their input/output paired.
-        sipCore.configureAudioSession()
+        // Telecom owns the system audio session for ConnectionService calls.
+        // Keep Linphone's capture enabled without resetting Android's call route.
+        if (telecomManagedAudio) {
+            Log.i(TAG, "External Telecom answer: leaving Android audio session configuration to Telecom")
+        } else {
+            sipCore.configureAudioSession()
+        }
         sipCore.setMicEnabled(true)
         sipCore.defaultInputAudioDevice?.let(call::setInputAudioDevice)
         check(call.accept() == 0) { "Could not answer the call" }
