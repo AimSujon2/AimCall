@@ -54,6 +54,7 @@ class SipService : Service() {
     private var activeCallRecorded = false
     private lateinit var sipEngine: SipEngine
     private var callForeground = false
+    private var serviceForeground = false
     private var incomingCall = false
     private var externalTelecomCall = false
     private var pendingExternalDestination: String? = null
@@ -213,7 +214,14 @@ class SipService : Service() {
         return START_STICKY
     }
 
-    override fun onBind(intent: Intent?): IBinder = binder
+    override fun onBind(intent: Intent?): IBinder {
+        // MainActivity binds while it is visible. Start the microphone-capable
+        // foreground service at this point, while Android's while-in-use
+        // RECORD_AUDIO permission is unquestionably available. The service
+        // remains ready when the stock dialer later asks Telecom to place a call.
+        ensureMicrophoneReadyForeground()
+        return binder
+    }
 
     fun setCallbacks(
         onRegistrationChanged: ((RegistrationState, String) -> Unit)?,
@@ -263,6 +271,7 @@ class SipService : Service() {
         lastRegistrationMessage = "Connecting securely to your SIP provider…"
         registrationCallback?.invoke(RegistrationState.Progress, lastRegistrationMessage)
         try {
+            ensureMicrophoneReadyForeground()
             SipPhoneAccountManager.register(applicationContext)
             sipEngine.register(username, password, domain, port)
         } catch (error: Exception) {
@@ -286,6 +295,7 @@ class SipService : Service() {
         lastRegistrationMessage = "Manually reconnecting to your SIP provider…"
         registrationCallback?.invoke(RegistrationState.Progress, lastRegistrationMessage)
         try {
+            ensureMicrophoneReadyForeground()
             sipEngine.register(saved.username, saved.password, saved.domain, saved.port)
         } catch (error: Exception) {
             reportRegistrationStartFailure(error, "Could not reconnect SIP account")
@@ -451,7 +461,7 @@ class SipService : Service() {
         pendingExternalTimeout?.let(mainHandler::removeCallbacks)
         pendingExternalTimeout = null
         externalTelecomCall = false
-        stopCallForeground()
+        stopCallForeground(keepMicrophoneReady = false)
     }
 
     fun forgetAccount() {
@@ -466,7 +476,7 @@ class SipService : Service() {
         pendingExternalTimeout = null
         externalTelecomCall = false
         lastRegistrationState = null
-        stopCallForeground()
+        stopCallForeground(keepMicrophoneReady = false)
     }
 
     private fun cancelNetworkRecovery() {
@@ -570,11 +580,58 @@ class SipService : Service() {
         if (resetAttempts) registrationRetryCount = 0
     }
 
+    /**
+     * Keep a microphone-capable foreground service alive while the SIP account
+     * is configured. This must be entered from a visible Activity (onBind or
+     * the account connect/reconnect action) because RECORD_AUDIO is while-in-use
+     * on Android 14+. It allows a later stock-dialer/Telecom call to capture mic
+     * audio after AimCall itself has moved to the background.
+     */
+    private fun ensureMicrophoneReadyForeground(): Boolean {
+        if (serviceForeground && !callForeground) return true
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Log.w(TAG, "Microphone-ready foreground service not started: RECORD_AUDIO permission is missing")
+            return false
+        }
+        return try {
+            val notification = buildReadyNotification()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            serviceForeground = true
+            callForeground = false
+            Log.i(TAG, "Microphone-ready foreground service active before app backgrounding")
+            true
+        } catch (error: SecurityException) {
+            Log.e(TAG, "Android rejected microphone-ready foreground service", error)
+            false
+        } catch (error: IllegalStateException) {
+            Log.e(TAG, "Microphone-ready foreground service could not be promoted", error)
+            false
+        }
+    }
+
     private fun startCallForeground(): Boolean {
         if (callForeground) return true
         val notification = buildCallNotification()
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                // The microphone type is essential: Android disables AudioRecord
+                // access for target-R+ foreground services unless it is active
+                // in the runtime type mask as well as the manifest.
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or
+                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
                     NOTIFICATION_ID,
                     notification,
@@ -583,6 +640,7 @@ class SipService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            serviceForeground = true
             callForeground = true
             // Keep the SIP media thread scheduled while the display is off.
             // Timeout is a safety net in case Android misses a call teardown callback.
@@ -591,11 +649,34 @@ class SipService : Service() {
             }
             return true
         } catch (error: SecurityException) {
-            Log.e(TAG, "Android rejected phone-call/microphone foreground service promotion", error)
+            Log.e(TAG, "Android rejected phone-call + microphone foreground service promotion", error)
+            // Preserve the Telecom call surface if the microphone FGS cannot be
+            // upgraded (for example, if AimCall was cold-started in background).
+            return startPhoneCallOnlyForeground(notification)
         } catch (error: IllegalStateException) {
-            Log.e(TAG, "Phone-call foreground service could not be promoted", error)
+            Log.e(TAG, "Phone-call + microphone foreground service could not be promoted", error)
+            return startPhoneCallOnlyForeground(notification)
         }
-        return false
+    }
+
+    private fun startPhoneCallOnlyForeground(notification: Notification): Boolean = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+        serviceForeground = true
+        callForeground = true
+        callWakeLock?.let { lock -> if (!lock.isHeld) lock.acquire(4 * 60 * 60 * 1000L) }
+        Log.e(TAG, "Call retained with phoneCall-only FGS; microphone capture may be blocked until AimCall is opened")
+        true
+    } catch (fallbackError: Exception) {
+        Log.e(TAG, "Phone-call foreground service fallback also failed", fallbackError)
+        false
     }
 
     private fun updateCallNotification() {
@@ -603,9 +684,14 @@ class SipService : Service() {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildCallNotification())
     }
 
-    private fun stopCallForeground() {
+    private fun stopCallForeground(keepMicrophoneReady: Boolean = true) {
         callWakeLock?.let { lock -> if (lock.isHeld) lock.release() }
-        if (!callForeground) return
+        if (!serviceForeground) return
+        if (keepMicrophoneReady && sipAccountStore.load() != null &&
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ) {
+            if (ensureMicrophoneReadyForeground()) return
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {
@@ -613,6 +699,27 @@ class SipService : Service() {
             stopForeground(true)
         }
         callForeground = false
+        serviceForeground = false
+    }
+
+    private fun buildReadyNotification(): Notification {
+        val openApp = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.sym_action_call)
+            .setContentTitle("AimCall")
+            .setContentText("SIP account ready. Available for calls.")
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(openApp)
+            .setOngoing(true)
+            .build()
     }
 
     private fun buildCallNotification(): Notification {
@@ -686,7 +793,7 @@ class SipService : Service() {
 
         if (::telecomController.isInitialized) telecomController.close()
         if (::sipEngine.isInitialized) sipEngine.unregister()
-        stopCallForeground()
+        stopCallForeground(keepMicrophoneReady = false)
         callWakeLock?.let { lock -> if (lock.isHeld) lock.release() }
         callWakeLock = null
         super.onDestroy()
