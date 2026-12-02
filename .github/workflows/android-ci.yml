@@ -29,7 +29,7 @@ jobs:
         with:
           gradle-version: "8.11.1"
       - name: Build debug APK
-        run: gradle --no-daemon :app:assembleDebug
+        run: gradle --no-daemon :app:assembleDebug :app:bundleRelease
       - name: Verify APK output
         id: apk
         shell: bash
@@ -42,7 +42,43 @@ jobs:
           fi
           echo "path=${APKS[0]}" >> "$GITHUB_OUTPUT"
           sha256sum "${APKS[0]}" > "${APKS[0]}.sha256"
-      - name: Upload debug APK
+      - name: Verify unsigned release bundle and 16 KB native alignment
+        id: release_aab
+        shell: bash
+        run: |
+          set -euo pipefail
+          AAB="app/build/outputs/bundle/release/app-release.aab"
+          test -s "$AAB"
+          mapfile -t NATIVE_LIBS < <(unzip -Z1 "$AAB" | grep -E '\\.so        uses: actions/upload-artifact@v4
+        with:
+          name: aimcall-debug-and-unsigned-aab
+          path: |
+            ${{ steps.apk.outputs.path }}
+            ${{ steps.apk.outputs.path }}.sha256
+            ${{ steps.release_aab.outputs.path }}
+            ${{ steps.release_aab.outputs.path }}.sha256
+          if-no-files-found: error
+ || true)
+          if [ "${#NATIVE_LIBS[@]}" -eq 0 ]; then
+            echo "::error::Expected native shared libraries in the Linphone-based bundle."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/aimcall-native-check"
+          for entry in "${NATIVE_LIBS[@]}"; do
+            so="$RUNNER_TEMP/aimcall-native-check/$(basename "$entry")"
+            unzip -p "$AAB" "$entry" > "$so"
+            while IFS= read -r alignment; do
+              value=$((alignment))
+              if (( value < 16384 )); then
+                echo "::error::16 KB page-size incompatible ELF segment: $entry has LOAD alignment $alignment"
+                exit 1
+              fi
+            done < <(readelf -l "$so" | awk '$1 == "LOAD" { print $NF }')
+          done
+          sha256sum "$AAB" > "$AAB.sha256"
+          echo "path=$AAB" >> "$GITHUB_OUTPUT"
+          echo "All bundled native libraries have 16 KB-compatible LOAD alignment."
+      - name: Upload debug APK and unsigned AAB preview
         uses: actions/upload-artifact@v4
         with:
           name: aimcall-debug-apk
