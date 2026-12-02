@@ -63,6 +63,7 @@ class SipService : Service() {
     private var registrationRetryCount = 0
     private var registrationRetryRunnable: Runnable? = null
     private var sipCallInProgress = false
+    private var hangupFinalizing = false
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var networkWasLost = false
@@ -102,6 +103,7 @@ class SipService : Service() {
                     callCallback?.invoke(call, state, message)
                     when (state) {
                         Call.State.IncomingReceived -> {
+                            hangupFinalizing = false
                             sipCallInProgress = true
                             incomingCall = true
                             activeCallDirection = "INCOMING"
@@ -125,6 +127,7 @@ class SipService : Service() {
                             }
                         }
                         Call.State.OutgoingInit -> {
+                            hangupFinalizing = false
                             sipCallInProgress = true
                             incomingCall = false
                             activeCallDirection = "OUTGOING"
@@ -150,6 +153,7 @@ class SipService : Service() {
                             if (callForeground) updateCallNotification() else startCallForeground()
                         }
                         Call.State.End, Call.State.Released, Call.State.Error -> {
+                            hangupFinalizing = false
                             cancelExternalCallSetupTimeout()
                             sipCallInProgress = false
                             if (state == Call.State.End || state == Call.State.Error) recordFinishedCall(state)
@@ -407,46 +411,45 @@ class SipService : Service() {
         }
     }
     fun declineOrHangUp() {
-        // Cancel a not-yet-started external call so a late REGISTER callback
-        // cannot place it after the user has already pressed End.
-        if (pendingExternalDestination != null) {
+        // A pending external dial must be cancelled before it can be placed.
+        if (pendingExternalDestination != null && !sipCallInProgress) {
             pendingExternalDestination = null
             pendingExternalTimeout?.let(mainHandler::removeCallbacks)
             pendingExternalTimeout = null
             externalTelecomCall = false
-            stopCallForeground()
             AimCallConnectionService.cancelCall()
+            stopCallForeground()
             return
         }
-        // Let Android Telecom disconnect its call first. Its disconnect callback
-        // reaches terminateAndFinishCall(), which also clears the SIP notification.
-        if (externalTelecomCall) {
-            terminateAndFinishCall("Call ended")
-            return
-        }
-        if (!::telecomController.isInitialized || !telecomController.disconnectFromUi()) {
-            terminateAndFinishCall("Call ended")
-        }
+        // Do not wait for Android Telecom's asynchronous disconnect callback.
+        // Send SIP BYE immediately, then ask Telecom to release its call surface.
+        terminateAndFinishCall("Call ended")
     }
 
     private fun terminateAndFinishCall(message: String) {
+        if (hangupFinalizing) return
+        hangupFinalizing = true
         cancelExternalCallSetupTimeout()
         pendingExternalTimeout?.let(mainHandler::removeCallbacks)
         pendingExternalTimeout = null
         pendingExternalDestination = null
-        // Send SIP BYE/terminate before clearing local Telecom and notification state.
         runCatching { sipEngine.declineOrHangUp() }
-            .onFailure { Log.e(TAG, "SIP call termination request failed", it) }
+            .onFailure { Log.e(TAG, "SIP BYE/terminate request failed", it) }
         if (sipCallInProgress) recordFinishedCall(Call.State.End)
         sipCallInProgress = false
         incomingCall = false
         externalTelecomCall = false
-        AimCallConnectionService.finishLocalCall()
+        // Release both Telecom integrations without relying on either callback
+        // to initiate SIP termination.
+        runCatching { if (::telecomController.isInitialized) telecomController.disconnectFromUi() }
+            .onFailure { Log.w(TAG, "Could not queue Telecom disconnect", it) }
+        runCatching { AimCallConnectionService.finishLocalCall() }
         callCallback?.invoke(null, Call.State.End, message)
         stopCallForeground()
-        Log.i(TAG, "Call session locally finalized after hangup request")
+        Log.i(TAG, "Hangup requested: SIP termination sent and local call UI released")
     }
     fun setMuted(muted: Boolean) = sipEngine.setMuted(muted)
+    fun setCallHeld(held: Boolean) = sipEngine.setCallHeld(held)
     fun sendDtmf(digit: Char) = sipEngine.sendDtmf(digit)
     fun clearCallHistory() {
         callHistoryStore.clear()
