@@ -2,6 +2,8 @@ package com.aimcall
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -357,7 +359,15 @@ fun AimCallScreenModern(
                     Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text("PRIVACY & DATA", color = p.accent, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
-                            Text("SIP credentials and call history stay in local app storage.", color = p.secondary, fontSize = 12.sp)
+                            Text("Account credentials, notes and call history are stored locally. SIP signalling and call audio are sent to your configured provider.", color = p.secondary, fontSize = 12.sp)
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aimsujon2.github.io/AimCall/privacy-policy.html")))
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("View Privacy Policy") }
                             OutlinedButton(onClick = { clearConfirm = true }, enabled = callHistory.isNotEmpty()) { Text("Clear call history") }
                         }
                     }
