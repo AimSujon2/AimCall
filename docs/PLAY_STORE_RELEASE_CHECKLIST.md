@@ -78,3 +78,10 @@ Call recording is optional. Always obtain the consent required by applicable law
 - A reviewer SIP test account or a clear test path.
 - Legal review of Linphone SDK GPLv3 distribution obligations.
 - Final physical-device regression test and Play Console pre-launch report review.
+
+
+## Native library and Android 16 checks
+- CI builds an unsigned release AAB preview and inspects every bundled ELF LOAD segment. The build fails if any native library has a LOAD alignment below 16 KB.
+- The signed Play release workflow repeats the 16 KB check before publishing its artifact.
+- AGP 8.9.1 is above the Android Gradle Plugin minimum for API 36 and supports the 16 KB bundle packaging path. Still review the Play Console App Bundle Explorer compatibility report and test on a 16 KB emulator/device before production rollout.
+- If Linphone's prebuilt native libraries fail the alignment gate, do not upload that bundle. Upgrade to a Linphone SDK release with 16 KB-compatible native binaries or obtain a vendor rebuild, then repeat the audio regression tests.
