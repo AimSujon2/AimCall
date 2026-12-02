@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -30,9 +30,29 @@ jobs:
           gradle-version: "8.9"
       - name: Build one arm64 release APK
         run: gradle --no-daemon :app:assembleRelease
-      - name: Upload the AimCall APK
+      - name: Verify single APK output
+        id: apk
+        shell: bash
+        run: |
+          mapfile -t APKS < <(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk')
+          if [ "${#APKS[@]}" -ne 1 ]; then
+            echo "Expected exactly one APK, found ${#APKS[@]}"
+            printf '%s\n' "${APKS[@]}"
+            exit 1
+          fi
+          echo "path=${APKS[0]}" >> "$GITHUB_OUTPUT"
+      - name: Publish direct APK download
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="aimcall-build-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" "${{ steps.apk.outputs.path }}#AimCall APK" \
+            --title "AimCall build ${GITHUB_RUN_NUMBER}" \
+            --notes "Single arm64 Release APK for POCO X4 Pro 5G."
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: aimcall-arm64-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
