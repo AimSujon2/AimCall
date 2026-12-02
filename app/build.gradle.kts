@@ -19,13 +19,12 @@ android {
 
     buildFeatures { compose = true }
 
-    // Ship architecture-specific release APKs so each device downloads only
-    // the native Linphone libraries it can execute.
+    // Build only the arm64 APK used by the target phone.
     splits {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            include("arm64-v8a")
             isUniversalApk = false
         }
     }
@@ -34,8 +33,6 @@ android {
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
-            // Use the same debug certificate as current test APKs so optimized
-            // builds can be installed as updates during device validation.
             signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -67,9 +64,6 @@ dependencies {
     implementation("androidx.core:core:1.15.0")
     implementation("androidx.core:core-telecom:1.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-
-    // Pinned stable Linphone SDK. SIP registration/call flow is implemented in later milestones.
     implementation("org.linphone:linphone-sdk-android:5.5.42")
-
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
