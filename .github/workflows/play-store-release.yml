@@ -1,0 +1,93 @@
+name: Play Store Release Bundle
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check signing secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.AIMCALL_UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.AIMCALL_UPLOAD_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.AIMCALL_UPLOAD_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.AIMCALL_UPLOAD_KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE_B64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing GitHub Actions secret for ${name}. Configure the four AIMCALL_UPLOAD_* secrets before building."
+              exit 1
+            fi
+          done
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Prepare upload keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.AIMCALL_UPLOAD_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/aimcall-upload.jks"
+          chmod 600 "$RUNNER_TEMP/aimcall-upload.jks"
+      - name: Build signed Android App Bundle
+        env:
+          AIMCALL_UPLOAD_STORE_FILE: ${{ runner.temp }}/aimcall-upload.jks
+          AIMCALL_UPLOAD_STORE_PASSWORD: ${{ secrets.AIMCALL_UPLOAD_STORE_PASSWORD }}
+          AIMCALL_UPLOAD_KEY_ALIAS: ${{ secrets.AIMCALL_UPLOAD_KEY_ALIAS }}
+          AIMCALL_UPLOAD_KEY_PASSWORD: ${{ secrets.AIMCALL_UPLOAD_KEY_PASSWORD }}
+        run: gradle --no-daemon :app:bundleRelease
+      - name: Verify 16 KB native library compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          AAB="app/build/outputs/bundle/release/app-release.aab"
+          mapfile -t NATIVE_LIBS < <(unzip -Z1 "$AAB" | grep -E '\.so$' || true)
+          if [ "${#NATIVE_LIBS[@]}" -eq 0 ]; then
+            echo "No native shared libraries found in the bundle."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/aimcall-native-check"
+          for entry in "${NATIVE_LIBS[@]}"; do
+            so="$RUNNER_TEMP/aimcall-native-check/$(basename "$entry")"
+            unzip -p "$AAB" "$entry" > "$so"
+            while IFS= read -r alignment; do
+              value=$((alignment))
+              if (( value < 16384 )); then
+                echo "::error::16 KB page-size incompatible ELF segment: $entry has LOAD alignment $alignment"
+                exit 1
+              fi
+            done < <(readelf -l "$so" | awk '$1 == "LOAD" { print $NF }')
+          done
+          echo "All bundled native libraries have 16 KB-compatible LOAD alignment."
+      - name: Verify signed AAB and checksum
+        id: bundle
+        shell: bash
+        run: |
+          AAB="app/build/outputs/bundle/release/app-release.aab"
+          test -s "$AAB"
+          jarsigner -verify -verbose -certs "$AAB" 2>&1 | tee "$RUNNER_TEMP/aab-signature-check.txt"
+          grep -qi "jar verified" "$RUNNER_TEMP/aab-signature-check.txt"
+          sha256sum "$AAB" > "$AAB.sha256"
+          echo "path=$AAB" >> "$GITHUB_OUTPUT"
+      - name: Upload Play Store bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: aimcall-play-release-v${{ github.run_number }}
+          path: |
+            ${{ steps.bundle.outputs.path }}
+            ${{ steps.bundle.outputs.path }}.sha256
+          if-no-files-found: error
+      - name: Remove temporary signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/aimcall-upload.jks"
