@@ -159,7 +159,7 @@ class MainActivity : ComponentActivity() {
                     onSurface = TextPrimary
                 )
             ) {
-                AimCallScreen(
+                AimCallScreenModern(
                     registrationStatus = registrationStatus,
                     registrationMessage = registrationMessage,
                     callStatus = callStatus,
