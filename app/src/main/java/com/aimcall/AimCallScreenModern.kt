@@ -64,7 +64,8 @@ private val DarkDial = DialPalette(
 fun AimCallScreenModern(
     registrationStatus: String, registrationMessage: String, callStatus: String, callMessage: String,
     isMuted: Boolean, isHeld: Boolean, audioEndpoints: List<com.aimcall.telecom.AudioEndpoint>, currentAudioEndpointId: String?,
-    callHistory: List<CallHistoryEntry>, onCopyCallAddress: (String) -> Unit, onExportCallHistory: () -> Unit,
+    callHistory: List<CallHistoryEntry>, currentCallNote: String, onSaveCallNote: (String) -> Unit,
+    onCopyCallAddress: (String) -> Unit, onExportCallHistory: () -> Unit,
     onClearCallHistory: () -> Unit, onDeleteCallHistoryEntry: (Int) -> Unit,
     onSelectAudioEndpoint: (String) -> Unit, onToggleMute: () -> Unit, onCall: (String) -> Unit,
     onAnswer: () -> Unit, onHangUp: () -> Unit, onToggleHold: () -> Unit, onSendDtmf: (Char) -> Unit,
@@ -85,7 +86,8 @@ fun AimCallScreenModern(
     var clearConfirm by remember { mutableStateOf(false) }
     var lightTheme by rememberSaveable { mutableStateOf(true) }
     var elapsed by remember { mutableIntStateOf(0) }
-    var callNote by rememberSaveable { mutableStateOf("") }
+    var callNote by rememberSaveable { mutableStateOf(currentCallNote) }
+    LaunchedEffect(currentCallNote) { callNote = currentCallNote }
     var showCallKeypad by rememberSaveable { mutableStateOf(false) }
     val p = if (lightTheme) LightDial else DarkDial
     val connected = registrationStatus == RegistrationState.Ok.name
@@ -188,7 +190,7 @@ fun AimCallScreenModern(
                         audioEndpoints = audioEndpoints, currentAudioEndpointId = currentAudioEndpointId,
                         onAnswer = onAnswer, onHangUp = onHangUp, onToggleMute = onToggleMute,
                         onToggleHold = onToggleHold, onToggleKeypad = { showCallKeypad = !showCallKeypad },
-                        onDigit = ::pressKey, onNoteChange = { callNote = it },
+                        onDigit = ::pressKey, onNoteChange = { callNote = it; onSaveCallNote(it) },
                         onSelectAudioEndpoint = onSelectAudioEndpoint
                     )
                 } else when (tab) {
