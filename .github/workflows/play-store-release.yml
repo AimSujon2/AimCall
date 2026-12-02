@@ -53,7 +53,8 @@ jobs:
         run: |
           AAB="app/build/outputs/bundle/release/app-release.aab"
           test -s "$AAB"
-          jarsigner -verify -verbose -certs "$AAB" >/dev/null
+          jarsigner -verify -verbose -certs "$AAB" 2>&1 | tee "$RUNNER_TEMP/aab-signature-check.txt"
+          grep -qi "jar verified" "$RUNNER_TEMP/aab-signature-check.txt"
           sha256sum "$AAB" > "$AAB.sha256"
           echo "path=$AAB" >> "$GITHUB_OUTPUT"
       - name: Upload Play Store bundle
