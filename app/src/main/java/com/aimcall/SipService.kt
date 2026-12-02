@@ -219,7 +219,7 @@ class SipService : Service() {
         // foreground service at this point, while Android's while-in-use
         // RECORD_AUDIO permission is unquestionably available. The service
         // remains ready when the stock dialer later asks Telecom to place a call.
-        ensureMicrophoneReadyForeground()
+        if (sipAccountStore.load() != null) ensureMicrophoneReadyForeground()
         return binder
     }
 
