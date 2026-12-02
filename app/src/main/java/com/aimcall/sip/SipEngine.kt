@@ -74,7 +74,7 @@ class SipEngine(
                         "defaultInput=${core.defaultInputAudioDevice?.deviceName}; " +
                         "output=${call.outputAudioDevice?.deviceName}; " +
                         "micEnabled=${core.isMicEnabled()}; " +
-                        "callMuted=${call.isMicrophoneMuted}"
+                        "callMuted=${call.getMicrophoneMuted()}"
                 )
                 core.setMicEnabled(true)
                 call.setMicrophoneMuted(false)
@@ -206,7 +206,7 @@ class SipEngine(
         Log.i(
             TAG,
             "Telecom audio state: muted=$muted; coreMic=${sipCore.isMicEnabled()}; " +
-                "callMuted=${call?.isMicrophoneMuted}; input=${call?.inputAudioDevice?.deviceName}; " +
+                "callMuted=${call?.getMicrophoneMuted()}; input=${call?.inputAudioDevice?.deviceName}; " +
                 "defaultInput=${sipCore.defaultInputAudioDevice?.deviceName}"
         )
     }
