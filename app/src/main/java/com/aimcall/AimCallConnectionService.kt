@@ -1,6 +1,8 @@
 package com.aimcall
 
 import android.content.Intent
+import android.media.AudioManager
+import android.util.Log
 import android.os.Build
 import android.telecom.Connection
 import android.telecom.CallAudioState
@@ -90,6 +92,15 @@ class AimCallConnectionService : ConnectionService() {
 
         override fun onCallAudioStateChanged(state: CallAudioState) {
             super.onCallAudioStateChanged(state)
+            val audioManager = owner.getSystemService(AudioManager::class.java)
+            val inputDevices = audioManager?.getDevices(AudioManager.GET_DEVICES_INPUTS)
+                ?.joinToString { "${it.productName}/type=${it.type}" }
+            Log.i(
+                TAG,
+                "Telecom audio callback: muted=${state.isMuted}; route=${state.route}; " +
+                    "supportedRoutes=${state.supportedRouteMask}; mode=${audioManager?.mode}; " +
+                    "systemMicMuted=${audioManager?.isMicrophoneMute}; inputs=$inputDevices"
+            )
             // Telecom owns the managed call's audio focus and mute state. Keep
             // Liblinphone's live capture state synchronized with that state.
             try {
@@ -137,6 +148,7 @@ class AimCallConnectionService : ConnectionService() {
     }
 
     companion object {
+        private const val TAG = "AimCall-Telecom"
         @Volatile private var activeConnection: AimCallConnection? = null
 
         fun onSipCallState(state: Call.State, message: String = "") {
