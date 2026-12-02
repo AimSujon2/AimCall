@@ -448,6 +448,8 @@ class SipService : Service() {
         stopCallForeground()
         Log.i(TAG, "Hangup requested: SIP termination sent and local call UI released")
     }
+    fun startCallRecording(): String = sipEngine.startRecording()
+    fun stopCallRecording(): String? = sipEngine.stopRecording()
     fun setMuted(muted: Boolean) = sipEngine.setMuted(muted)
     fun setCallHeld(held: Boolean) = sipEngine.setCallHeld(held)
     fun sendDtmf(digit: Char) = sipEngine.sendDtmf(digit)
