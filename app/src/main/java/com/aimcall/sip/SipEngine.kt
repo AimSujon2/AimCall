@@ -239,7 +239,27 @@ class SipEngine(
     fun setMuted(muted: Boolean) {
         val sipCore = core ?: error("Connect the SIP account first")
         check(sipCore.inCall()) { "Mute is available during a call" }
+        val call = activeCall ?: sipCore.currentCall
+        // Keep both the Core capture gate and the active Call mute state in sync.
         sipCore.setMicEnabled(!muted)
+        call?.setMicrophoneMuted(muted)
+        Log.i(TAG, "Local mute changed: muted=${muted}; coreMic=${sipCore.isMicEnabled()}; callMuted=${call?.getMicrophoneMuted()}")
+    }
+
+    fun setSpeakerEnabled(enabled: Boolean) {
+        val sipCore = core ?: error("Connect the SIP account first")
+        val call = activeCall ?: sipCore.currentCall ?: error("No active call")
+        check(call.state == Call.State.StreamsRunning || call.state == Call.State.Paused) {
+            "Speaker is available during a connected call"
+        }
+        val targetType = if (enabled) AudioDevice.Type.Speaker else AudioDevice.Type.Earpiece
+        val output = sipCore.extendedAudioDevices.firstOrNull {
+            it.type == targetType && it.hasCapability(AudioDevice.Capabilities.CapabilityPlay)
+        } ?: error(if (enabled) "Speaker output is not available" else "Phone earpiece is not available")
+        // Apply to the current call and Core so the selected route remains consistent.
+        call.setOutputAudioDevice(output)
+        sipCore.setOutputAudioDevice(output)
+        Log.i(TAG, "Speaker route changed: enabled=${enabled}; output=${output.deviceName}; type=${output.type}")
     }
 
     fun setCallHeld(held: Boolean) {
