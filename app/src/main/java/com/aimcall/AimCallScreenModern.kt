@@ -65,12 +65,12 @@ private val DarkDial = DialPalette(
 @Composable
 fun AimCallScreenModern(
     registrationStatus: String, registrationMessage: String, callStatus: String, callMessage: String,
-    isMuted: Boolean, isHeld: Boolean, audioEndpoints: List<com.aimcall.telecom.AudioEndpoint>, currentAudioEndpointId: String?,
+    isMuted: Boolean, isSpeakerOn: Boolean, isHeld: Boolean, audioEndpoints: List<com.aimcall.telecom.AudioEndpoint>, currentAudioEndpointId: String?,
     callHistory: List<CallHistoryEntry>, currentCallNote: String, isRecording: Boolean, recordingFilePath: String,
     onToggleRecording: () -> Unit, onSaveCallNote: (String) -> Unit,
     onCopyCallAddress: (String) -> Unit, onExportCallHistory: () -> Unit,
     onClearCallHistory: () -> Unit, onDeleteCallHistoryEntry: (Int) -> Unit,
-    onSelectAudioEndpoint: (String) -> Unit, onToggleMute: () -> Unit, onCall: (String) -> Unit,
+    onSelectAudioEndpoint: (String) -> Unit, onToggleMute: () -> Unit, onToggleSpeaker: () -> Unit, onCall: (String) -> Unit,
     onAnswer: () -> Unit, onHangUp: () -> Unit, onToggleHold: () -> Unit, onSendDtmf: (Char) -> Unit,
     onRegister: (String, String, String, Int) -> Unit, onReconnectAccount: () -> Unit,
     onDisconnect: () -> Unit, onForgetAccount: () -> Unit
@@ -188,11 +188,11 @@ fun AimCallScreenModern(
                 if (active) {
                     InCallPanel(
                         p = p, inCall = inCall, incoming = callStatus == Call.State.IncomingReceived.name,
-                        elapsed = elapsed, isMuted = isMuted, isHeld = isHeld,
+                        elapsed = elapsed, isMuted = isMuted, isSpeakerOn = isSpeakerOn, isHeld = isHeld,
                         isRecording = isRecording, recordingFilePath = recordingFilePath, onToggleRecording = onToggleRecording,
                         showKeypad = showCallKeypad, note = callNote,
                         audioEndpoints = audioEndpoints, currentAudioEndpointId = currentAudioEndpointId,
-                        onAnswer = onAnswer, onHangUp = onHangUp, onToggleMute = onToggleMute,
+                        onAnswer = onAnswer, onHangUp = onHangUp, onToggleMute = onToggleMute, onToggleSpeaker = onToggleSpeaker,
                         onToggleHold = onToggleHold, onToggleKeypad = { showCallKeypad = !showCallKeypad },
                         onDigit = ::pressKey, onNoteChange = { callNote = it; onSaveCallNote(it) },
                         onSelectAudioEndpoint = onSelectAudioEndpoint
@@ -406,10 +406,10 @@ fun AimCallScreenModern(
 @Composable
 private fun InCallPanel(
     p: DialPalette, inCall: Boolean, incoming: Boolean, elapsed: Int,
-    isMuted: Boolean, isHeld: Boolean, isRecording: Boolean, recordingFilePath: String,
+    isMuted: Boolean, isSpeakerOn: Boolean, isHeld: Boolean, isRecording: Boolean, recordingFilePath: String,
     onToggleRecording: () -> Unit, showKeypad: Boolean, note: String,
     audioEndpoints: List<com.aimcall.telecom.AudioEndpoint>, currentAudioEndpointId: String?,
-    onAnswer: () -> Unit, onHangUp: () -> Unit, onToggleMute: () -> Unit,
+    onAnswer: () -> Unit, onHangUp: () -> Unit, onToggleMute: () -> Unit, onToggleSpeaker: () -> Unit,
     onToggleHold: () -> Unit, onToggleKeypad: () -> Unit, onDigit: (Char) -> Unit,
     onNoteChange: (String) -> Unit, onSelectAudioEndpoint: (String) -> Unit
 ) {
@@ -429,8 +429,9 @@ private fun InCallPanel(
                 Icon(Icons.Default.Call, null); Spacer(Modifier.width(8.dp)); Text("Answer")
             }
         } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CallControlTile("Mute", if (isMuted) Icons.Default.MicOff else Icons.Default.Mic, isMuted, p, onToggleMute, Modifier.weight(1f))
+                CallControlTile("Speaker", Icons.Default.VolumeUp, isSpeakerOn, p, onToggleSpeaker, Modifier.weight(1f))
                 CallControlTile(if (isHeld) "Resume" else "Hold", Icons.Default.Pause, isHeld, p, onToggleHold, Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
