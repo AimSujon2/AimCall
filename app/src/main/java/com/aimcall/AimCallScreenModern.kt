@@ -177,8 +177,9 @@ fun AimCallScreenModern(
                 }
             }
 
-            when (tab) {
-                "dial" -> {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (tab) {
+                "dial" -> Column(Modifier.fillMaxSize()) {
                     // Number field and live contact suggestions stay above the keypad.
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp)) {
                         Text(if (inCall) "IN-CALL KEYPAD" else "DIAL A NUMBER", color = p.secondary, fontSize = 10.sp, letterSpacing = 1.8.sp, fontWeight = FontWeight.Bold)
@@ -260,15 +261,14 @@ fun AimCallScreenModern(
                             Box(
                                 Modifier.size(58.dp).clip(CircleShape)
                                     .background(Brush.linearGradient(listOf(Color(0xFF28B99B), Color(0xFF087C6A))))
-                                    .clickable(enabled = inCall || (connected && number.isNotBlank() && !active)) {
-                                        if (inCall) onSendDtmf('#') else onCall(number.trim())
+                                    .clickable(enabled = if (inCall) true else connected && number.isNotBlank() && !active) {
+                                        if (inCall) onHangUp() else onCall(number.trim())
                                     },
                                 contentAlignment = Alignment.Center
-                            ) { Icon(Icons.Default.Call, "Call", tint = Color.White, modifier = Modifier.size(26.dp)) }
+                            ) { Icon(if (inCall) Icons.Default.CallEnd else Icons.Default.Call, if (inCall) "End call" else "Call", tint = Color.White, modifier = Modifier.size(26.dp)) }
                             Spacer(Modifier.weight(1f))
                         }
                     }
-                }
                 "contacts" -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)) {
                     Text("Contacts", color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
                     Text("People saved on this phone", color = p.secondary, fontSize = 12.sp)
@@ -343,6 +343,7 @@ fun AimCallScreenModern(
                             OutlinedButton(onClick = { clearConfirm = true }, enabled = callHistory.isNotEmpty()) { Text("Clear call history") }
                         }
                     }
+                }
                 }
             }
 
