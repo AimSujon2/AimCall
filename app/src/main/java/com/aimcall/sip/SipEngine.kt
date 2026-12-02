@@ -3,6 +3,7 @@ package com.aimcall.sip
 import android.content.Context
 import android.media.AudioManager
 import android.os.Build
+import android.os.Environment
 import android.util.Log
 import org.linphone.core.Account
 import org.linphone.core.AudioDevice
@@ -12,6 +13,7 @@ import org.linphone.core.Call
 import org.linphone.core.Factory
 import org.linphone.core.RegistrationState
 import org.linphone.core.TransportType
+import java.io.File
 
 /**
  * Owns one Liblinphone Core instance and a single SIP account.
@@ -29,6 +31,8 @@ class SipEngine(
     private var account: Account? = null
     private var activeCall: Call? = null
     private var registeredDomain: String? = null
+    private var recordingFile: File? = null
+    private var recordingActive = false
 
     private val listener = object : CoreListenerStub() {
         override fun onAudioDevicesListUpdated(core: Core) {
@@ -75,7 +79,13 @@ class SipEngine(
                 call.setMicrophoneMuted(false)
                 logCaptureDiagnostics(core, call, "StreamsRunning")
             }
-            activeCall = if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) null else call
+            if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) {
+                if (recordingActive) runCatching { call.stopRecording() }
+                recordingActive = false
+                activeCall = null
+            } else {
+                activeCall = call
+            }
             onCallChanged(activeCall, state, message)
         }
     }
@@ -150,6 +160,9 @@ class SipEngine(
             ?: error("Could not create call audio parameters")
         callParams.setAudioEnabled(true)
         callParams.setMicEnabled(true)
+        recordingFile = createRecordingFile()
+        callParams.setRecordFile(recordingFile?.absolutePath)
+        // Setting an output file does not start recording. Recording remains opt-in.
         // Bind the capture endpoint into call creation, not only after media starts.
         sipCore.defaultInputAudioDevice?.let(callParams::setInputAudioDevice)
         val call = sipCore.inviteAddressWithParams(address, callParams)
@@ -171,13 +184,49 @@ class SipEngine(
         }
         sipCore.setMicEnabled(true)
         sipCore.defaultInputAudioDevice?.let(call::setInputAudioDevice)
-        check(call.accept() == 0) { "Could not answer the call" }
+        val callParams = sipCore.createCallParams(call) ?: error("Could not prepare incoming call parameters")
+        callParams.setAudioEnabled(true)
+        callParams.setMicEnabled(true)
+        recordingFile = createRecordingFile()
+        callParams.setRecordFile(recordingFile?.absolutePath)
+        check(call.acceptWithParams(callParams) == 0) { "Could not answer the call" }
         call.setMicrophoneMuted(false)
     }
 
     fun declineOrHangUp() {
         val call = activeCall ?: core?.currentCall ?: return
         call.terminate()
+    }
+
+    private fun createRecordingFile(): File {
+        val musicDirectory = appContext.getExternalFilesDir(Environment.DIRECTORY_MUSIC)
+            ?: File(appContext.filesDir, "Music")
+        val directory = File(musicDirectory, "AimCall")
+        check(directory.exists() || directory.mkdirs()) { "Could not create the call-recording folder" }
+        return File(directory, "AimCall_${Date.now()}.wav")
+    }
+
+    fun startRecording(): String {
+        val sipCore = core ?: error("SIP engine is not ready")
+        val call = activeCall ?: sipCore.currentCall ?: error("No active call")
+        check(call.state == Call.State.StreamsRunning) { "Connect the call before starting a recording" }
+        check(!recordingActive) { "Call recording is already active" }
+        val output = recordingFile ?: createRecordingFile().also { recordingFile = it }
+        call.startRecording()
+        recordingActive = true
+        Log.i(TAG, "Call recording started: " + output.name)
+        return output.absolutePath
+    }
+
+    fun stopRecording(): String? {
+        val call = activeCall ?: core?.currentCall
+        if (!recordingActive) return recordingFile?.absolutePath
+        runCatching { call?.stopRecording() }
+            .onFailure { Log.e(TAG, "Could not stop call recording cleanly", it) }
+        recordingActive = false
+        val path = recordingFile?.absolutePath
+        Log.i(TAG, "Call recording stopped: " + recordingFile?.name)
+        return path
     }
 
     fun sendDtmf(digit: Char) {
@@ -278,6 +327,8 @@ class SipEngine(
     fun unregister() {
         val oldCore = core ?: return
         try {
+            if (recordingActive) runCatching { (activeCall ?: oldCore.currentCall)?.stopRecording() }
+            recordingActive = false
             account?.let { oldCore.removeAccount(it) }
             oldCore.removeListener(listener)
             oldCore.stop()
