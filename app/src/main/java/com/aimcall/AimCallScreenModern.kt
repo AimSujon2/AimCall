@@ -64,7 +64,8 @@ private val DarkDial = DialPalette(
 fun AimCallScreenModern(
     registrationStatus: String, registrationMessage: String, callStatus: String, callMessage: String,
     isMuted: Boolean, isHeld: Boolean, audioEndpoints: List<com.aimcall.telecom.AudioEndpoint>, currentAudioEndpointId: String?,
-    callHistory: List<CallHistoryEntry>, currentCallNote: String, onSaveCallNote: (String) -> Unit,
+    callHistory: List<CallHistoryEntry>, currentCallNote: String, isRecording: Boolean, recordingFilePath: String,
+    onToggleRecording: () -> Unit, onSaveCallNote: (String) -> Unit,
     onCopyCallAddress: (String) -> Unit, onExportCallHistory: () -> Unit,
     onClearCallHistory: () -> Unit, onDeleteCallHistoryEntry: (Int) -> Unit,
     onSelectAudioEndpoint: (String) -> Unit, onToggleMute: () -> Unit, onCall: (String) -> Unit,
@@ -186,6 +187,7 @@ fun AimCallScreenModern(
                     InCallPanel(
                         p = p, inCall = inCall, incoming = callStatus == Call.State.IncomingReceived.name,
                         elapsed = elapsed, isMuted = isMuted, isHeld = isHeld,
+                        isRecording = isRecording, recordingFilePath = recordingFilePath, onToggleRecording = onToggleRecording,
                         showKeypad = showCallKeypad, note = callNote,
                         audioEndpoints = audioEndpoints, currentAudioEndpointId = currentAudioEndpointId,
                         onAnswer = onAnswer, onHangUp = onHangUp, onToggleMute = onToggleMute,
@@ -394,7 +396,8 @@ fun AimCallScreenModern(
 @Composable
 private fun InCallPanel(
     p: DialPalette, inCall: Boolean, incoming: Boolean, elapsed: Int,
-    isMuted: Boolean, isHeld: Boolean, showKeypad: Boolean, note: String,
+    isMuted: Boolean, isHeld: Boolean, isRecording: Boolean, recordingFilePath: String,
+    onToggleRecording: () -> Unit, showKeypad: Boolean, note: String,
     audioEndpoints: List<com.aimcall.telecom.AudioEndpoint>, currentAudioEndpointId: String?,
     onAnswer: () -> Unit, onHangUp: () -> Unit, onToggleMute: () -> Unit,
     onToggleHold: () -> Unit, onToggleKeypad: () -> Unit, onDigit: (Char) -> Unit,
@@ -451,17 +454,25 @@ private fun InCallPanel(
                     }
                 }
             }
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = p.surface) {
+            Surface(
+                Modifier.fillMaxWidth().clickable(enabled = inCall || isRecording, onClick = onToggleRecording),
+                shape = RoundedCornerShape(18.dp), color = if (isRecording) p.accentSoft else p.surface
+            ) {
                 Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.FiberManualRecord, null, tint = p.danger, modifier = Modifier.size(17.dp))
+                        Icon(Icons.Default.FiberManualRecord, null, tint = if (isRecording) p.danger else p.secondary, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(7.dp))
                         Text("Call recording", color = p.text, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.weight(1f))
-                        Text("Unavailable", color = p.secondary, fontSize = 11.sp)
+                        Text(if (isRecording) "RECORDING • STOP" else "START RECORDING", color = if (isRecording) p.danger else p.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
-                    Text("This build does not enable SIP media recording. The control is shown but not active, so no silent or empty recording will be created.",
-                        color = p.secondary, fontSize = 10.sp)
+                    Text(
+                        if (isRecording) "Recording is active. Tap here to stop and save the file."
+                        else if (recordingFilePath.isNotBlank()) "Saved locally: " + recordingFilePath.substringAfterLast('/')
+                        else "Tap to record this call. The recording is stored in AimCall's app-specific Music folder. Get the other party's consent before recording.",
+                        color = p.secondary, fontSize = 10.sp
+                    )
+                    if (!inCall && !isRecording) Text("Recording becomes available after the call connects.", color = p.secondary, fontSize = 10.sp)
                 }
             }
             Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = p.surface) {
