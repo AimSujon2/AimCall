@@ -63,11 +63,11 @@ private val DarkDial = DialPalette(
 @Composable
 fun AimCallScreenModern(
     registrationStatus: String, registrationMessage: String, callStatus: String, callMessage: String,
-    isMuted: Boolean, audioEndpoints: List<com.aimcall.telecom.AudioEndpoint>, currentAudioEndpointId: String?,
+    isMuted: Boolean, isHeld: Boolean, audioEndpoints: List<com.aimcall.telecom.AudioEndpoint>, currentAudioEndpointId: String?,
     callHistory: List<CallHistoryEntry>, onCopyCallAddress: (String) -> Unit, onExportCallHistory: () -> Unit,
     onClearCallHistory: () -> Unit, onDeleteCallHistoryEntry: (Int) -> Unit,
     onSelectAudioEndpoint: (String) -> Unit, onToggleMute: () -> Unit, onCall: (String) -> Unit,
-    onAnswer: () -> Unit, onHangUp: () -> Unit, onSendDtmf: (Char) -> Unit,
+    onAnswer: () -> Unit, onHangUp: () -> Unit, onToggleHold: () -> Unit, onSendDtmf: (Char) -> Unit,
     onRegister: (String, String, String, Int) -> Unit, onReconnectAccount: () -> Unit,
     onDisconnect: () -> Unit, onForgetAccount: () -> Unit
 ) {
@@ -85,6 +85,8 @@ fun AimCallScreenModern(
     var clearConfirm by remember { mutableStateOf(false) }
     var lightTheme by rememberSaveable { mutableStateOf(true) }
     var elapsed by remember { mutableIntStateOf(0) }
+    var callNote by rememberSaveable { mutableStateOf("") }
+    var showCallKeypad by rememberSaveable { mutableStateOf(false) }
     val p = if (lightTheme) LightDial else DarkDial
     val connected = registrationStatus == RegistrationState.Ok.name
     val active = callStatus !in listOf("IDLE", Call.State.End.name, Call.State.Released.name, Call.State.Error.name)
@@ -178,7 +180,18 @@ fun AimCallScreenModern(
             }
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (tab) {
+                if (active) {
+                    InCallPanel(
+                        p = p, inCall = inCall, incoming = callStatus == Call.State.IncomingReceived.name,
+                        elapsed = elapsed, isMuted = isMuted, isHeld = isHeld,
+                        showKeypad = showCallKeypad, note = callNote,
+                        audioEndpoints = audioEndpoints, currentAudioEndpointId = currentAudioEndpointId,
+                        onAnswer = onAnswer, onHangUp = onHangUp, onToggleMute = onToggleMute,
+                        onToggleHold = onToggleHold, onToggleKeypad = { showCallKeypad = !showCallKeypad },
+                        onDigit = ::pressKey, onNoteChange = { callNote = it },
+                        onSelectAudioEndpoint = onSelectAudioEndpoint
+                    )
+                } else when (tab) {
                 "dial" -> Column(Modifier.fillMaxSize()) {
                     // Number field and live contact suggestions stay above the keypad.
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp)) {
@@ -348,8 +361,8 @@ fun AimCallScreenModern(
                 }
             }
 
-            // Persistent floating-style navigation dock
-            Row(
+            // Keep navigation out of the way while the dedicated call screen is open.
+            if (!active) Row(
                 Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 8.dp)
                     .clip(RoundedCornerShape(24.dp)).background(p.surface).padding(vertical = 5.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically
@@ -373,6 +386,114 @@ fun AimCallScreenModern(
         confirmButton = { TextButton(onClick = { onClearCallHistory(); clearConfirm = false }) { Text("Clear", color = p.danger) } },
         dismissButton = { TextButton(onClick = { clearConfirm = false }) { Text("Cancel") } }
     )
+}
+
+
+@Composable
+private fun InCallPanel(
+    p: DialPalette, inCall: Boolean, incoming: Boolean, elapsed: Int,
+    isMuted: Boolean, isHeld: Boolean, showKeypad: Boolean, note: String,
+    audioEndpoints: List<com.aimcall.telecom.AudioEndpoint>, currentAudioEndpointId: String?,
+    onAnswer: () -> Unit, onHangUp: () -> Unit, onToggleMute: () -> Unit,
+    onToggleHold: () -> Unit, onToggleKeypad: () -> Unit, onDigit: (Char) -> Unit,
+    onNoteChange: (String) -> Unit, onSelectAudioEndpoint: (String) -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Box(Modifier.size(86.dp).clip(CircleShape).background(p.accentSoft), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Person, null, tint = p.accent, modifier = Modifier.size(42.dp))
+        }
+        Text(if (incoming) "Incoming call" else if (isHeld) "On hold" else if (inCall) "Connected" else "Calling…",
+            color = p.text, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        Text(if (inCall) showDuration(elapsed) else "AimCall SIP audio call", color = p.secondary, fontSize = 14.sp)
+        if (incoming) {
+            Button(onClick = onAnswer, colors = ButtonDefaults.buttonColors(containerColor = p.accent)) {
+                Icon(Icons.Default.Call, null); Spacer(Modifier.width(8.dp)); Text("Answer")
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CallControlTile("Mute", if (isMuted) Icons.Default.MicOff else Icons.Default.Mic, isMuted, p, onToggleMute, Modifier.weight(1f))
+                CallControlTile(if (isHeld) "Resume" else "Hold", Icons.Default.Pause, isHeld, p, onToggleHold, Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CallControlTile("Keypad", Icons.Default.Dialpad, showKeypad, p, onToggleKeypad, Modifier.weight(1f))
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(p.surface).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.VolumeUp, null, tint = p.accent)
+                    Text("Audio route", color = p.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    if (audioEndpoints.isNotEmpty()) {
+                        var expanded by remember { mutableStateOf(false) }
+                        Box {
+                            TextButton(onClick = { expanded = true }) { Text(audioEndpoints.firstOrNull { it.id == currentAudioEndpointId }?.name ?: "Select", color = p.accent, maxLines = 1) }
+                            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                audioEndpoints.forEach { endpoint ->
+                                    DropdownMenuItem(text = { Text(endpoint.name) }, onClick = { onSelectAudioEndpoint(endpoint.id); expanded = false })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (showKeypad) {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    listOf("123", "456", "789", "*0#").forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            row.forEach { digit ->
+                                Box(Modifier.size(68.dp).clip(CircleShape).background(p.surface).clickable { onDigit(digit) }, contentAlignment = Alignment.Center) {
+                                    Text(digit.toString(), color = p.text, fontSize = 23.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = p.surface) {
+                Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.FiberManualRecord, null, tint = p.danger, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(7.dp))
+                        Text("Call recording", color = p.text, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.weight(1f))
+                        Text("Unavailable", color = p.secondary, fontSize = 11.sp)
+                    }
+                    Text("This build does not enable SIP media recording. The control is shown but not active, so no silent or empty recording will be created.",
+                        color = p.secondary, fontSize = 10.sp)
+                }
+            }
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = p.surface) {
+                Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Notes, null, tint = p.accent)
+                        Spacer(Modifier.width(7.dp))
+                        Text("Call notes", color = p.text, fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedTextField(value = note, onValueChange = onNoteChange, modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Write something about this call…") }, minLines = 2, maxLines = 4,
+                        colors = dialFieldColors(p))
+                }
+            }
+        }
+        Button(onClick = onHangUp, modifier = Modifier.fillMaxWidth().height(58.dp),
+            shape = RoundedCornerShape(30.dp), colors = ButtonDefaults.buttonColors(containerColor = p.danger, contentColor = Color.White)) {
+            Icon(Icons.Default.CallEnd, null, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(9.dp)); Text("END CALL", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun CallControlTile(
+    label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean,
+    p: DialPalette, onClick: () -> Unit, modifier: Modifier = Modifier
+) {
+    Column(modifier.clip(RoundedCornerShape(18.dp)).background(if (selected) p.accentSoft else p.surface)
+        .clickable(onClick = onClick).padding(vertical = 17.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, null, tint = if (selected) p.accent else p.text, modifier = Modifier.size(25.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = if (selected) p.accent else p.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
 }
 
 @Composable
