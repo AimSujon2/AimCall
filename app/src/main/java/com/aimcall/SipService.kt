@@ -451,7 +451,14 @@ class SipService : Service() {
     fun startCallRecording(): String = sipEngine.startRecording()
     fun stopCallRecording(): String? = sipEngine.stopRecording()
     fun setMuted(muted: Boolean) = sipEngine.setMuted(muted)
-    fun setSpeakerEnabled(enabled: Boolean) = sipEngine.setSpeakerEnabled(enabled)
+    fun setSpeakerEnabled(enabled: Boolean) {
+        // Prefer Android Telecom endpoint arbitration for in-app managed calls.
+        // Fall back to Liblinphone's active-call output device when no Telecom
+        // speaker/earpiece endpoint is currently available.
+        if (!::telecomController.isInitialized || !telecomController.selectSpeaker(enabled)) {
+            sipEngine.setSpeakerEnabled(enabled)
+        }
+    }
     fun setCallHeld(held: Boolean) = sipEngine.setCallHeld(held)
     fun sendDtmf(digit: Char) = sipEngine.sendDtmf(digit)
     fun clearCallHistory() {
