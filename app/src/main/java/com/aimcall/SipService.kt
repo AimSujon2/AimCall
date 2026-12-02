@@ -217,7 +217,7 @@ class SipService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     /** Called by the visible Activity after it reaches the foreground. */
-    fun prepareForExternalCalls(): Boolean = ensureMicrophoneReadyForeground()
+    fun prepareForExternalCalls(): Boolean = if (callForeground) true else ensureMicrophoneReadyForeground()
 
     fun setCallbacks(
         onRegistrationChanged: ((RegistrationState, String) -> Unit)?,
