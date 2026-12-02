@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -27,34 +27,25 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
-      - name: Build one arm64 release APK
-        run: gradle --no-daemon :app:assembleRelease
-      - name: Verify single APK output
+          gradle-version: "8.11.1"
+      - name: Build debug APK
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Verify APK output
         id: apk
         shell: bash
         run: |
-          mapfile -t APKS < <(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk')
+          mapfile -t APKS < <(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk')
           if [ "${#APKS[@]}" -ne 1 ]; then
-            echo "Expected exactly one APK, found ${#APKS[@]}"
+            echo "Expected exactly one debug APK, found ${#APKS[@]}"
             printf '%s\n' "${APKS[@]}"
             exit 1
           fi
           echo "path=${APKS[0]}" >> "$GITHUB_OUTPUT"
           sha256sum "${APKS[0]}" > "${APKS[0]}.sha256"
-      - name: Publish direct APK download
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="aimcall-build-${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" "${{ steps.apk.outputs.path }}#AimCall APK" \
-            --title "AimCall build ${GITHUB_RUN_NUMBER}" \
-            --notes "Single arm64 Release APK for POCO X4 Pro 5G."
-      - name: Upload APK artifact
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: aimcall-arm64-apk
+          name: aimcall-debug-apk
           path: |
             ${{ steps.apk.outputs.path }}
             ${{ steps.apk.outputs.path }}.sha256
