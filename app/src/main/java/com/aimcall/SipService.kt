@@ -451,6 +451,7 @@ class SipService : Service() {
     fun startCallRecording(): String = sipEngine.startRecording()
     fun stopCallRecording(): String? = sipEngine.stopRecording()
     fun setMuted(muted: Boolean) = sipEngine.setMuted(muted)
+    fun setSpeakerEnabled(enabled: Boolean) = sipEngine.setSpeakerEnabled(enabled)
     fun setCallHeld(held: Boolean) = sipEngine.setCallHeld(held)
     fun sendDtmf(digit: Char) = sipEngine.sendDtmf(digit)
     fun clearCallHistory() {
@@ -707,20 +708,30 @@ class SipService : Service() {
 
     private fun stopCallForeground(keepMicrophoneReady: Boolean = true) {
         callWakeLock?.let { lock -> if (lock.isHeld) lock.release() }
-        if (!serviceForeground) return
-        if (keepMicrophoneReady && sipAccountStore.load() != null &&
-            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        ) {
-            if (ensureMicrophoneReadyForeground()) return
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } else {
-            @Suppress("DEPRECATION")
-            stopForeground(true)
+
+        // Always remove the CallStyle notification first. Reusing the same
+        // foreground notification ID without removing it can leave Android's
+        // ongoing-call surface/timer visible after the SIP call has ended.
+        if (serviceForeground || callForeground) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
         }
         callForeground = false
         serviceForeground = false
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+
+        // Recreate only the non-call microphone-ready notification after the
+        // CallStyle surface has been removed and the FGS type has been downgraded.
+        if (keepMicrophoneReady && sipAccountStore.load() != null &&
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ) {
+            ensureMicrophoneReadyForeground()
+        }
+        Log.i(TAG, "Call foreground teardown complete; call notification removed")
     }
 
     private fun buildReadyNotification(): Notification {
