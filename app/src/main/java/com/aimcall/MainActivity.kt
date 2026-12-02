@@ -89,6 +89,9 @@ class MainActivity : ComponentActivity() {
     private var registrationStatus by mutableStateOf("NOT CONNECTED")
     private var registrationMessage by mutableStateOf("Add your SIP account to get started")
     private var callHistory by mutableStateOf<List<CallHistoryEntry>>(emptyList())
+    private var currentCallAddress by mutableStateOf("")
+    private var currentCallNote by mutableStateOf("")
+    private val callNotesStore by lazy { CallNotesStore(this) }
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -102,8 +105,15 @@ class MainActivity : ComponentActivity() {
                         registrationMessage = message
                     }
                 },
-                onCallChanged = { _, state, message ->
+                onCallChanged = { call, state, message ->
                     runOnUiThread {
+                        if (call != null) {
+                            val address = runCatching { call.remoteAddress?.asStringUriOnly().orEmpty() }.getOrDefault("")
+                            if (address.isNotBlank() && address != currentCallAddress) {
+                                currentCallAddress = address
+                                currentCallNote = runCatching { callNotesStore.getNote(address) }.getOrDefault("")
+                            }
+                        }
                         callStatus = state?.name ?: "IDLE"
                         callMessage = message
                         if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) {
@@ -171,6 +181,12 @@ class MainActivity : ComponentActivity() {
                     audioEndpoints = audioEndpoints,
                     currentAudioEndpointId = currentAudioEndpointId,
                     callHistory = callHistory,
+                    currentCallNote = currentCallNote,
+                    onSaveCallNote = { note ->
+                        currentCallNote = note
+                        runCatching { callNotesStore.saveNote(currentCallAddress, note) }
+                            .onFailure { callMessage = it.message ?: "Could not save call note securely" }
+                    },
                     onCopyCallAddress = { address ->
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("Call address", address))
