@@ -28,7 +28,10 @@ class CallNotesStore(context: Context) {
     @Synchronized
     fun saveNote(address: String, note: String) {
         if (address.isBlank()) return
-        val notes = readAll()
+        val existing = prefs.getString(KEY_NOTES, null)
+        val notes = if (existing == null) JSONObject() else runCatching {
+            JSONObject(decrypt(Base64.decode(existing, Base64.NO_WRAP)).toString(Charsets.UTF_8))
+        }.getOrElse { throw IllegalStateException("Saved call notes could not be decrypted; existing data was preserved", it) }
         if (note.isBlank()) notes.remove(address) else notes.put(address, note)
         val encrypted = Base64.encodeToString(encrypt(notes.toString().toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
         check(prefs.edit().putString(KEY_NOTES, encrypted).commit()) { "Could not save call note securely" }
