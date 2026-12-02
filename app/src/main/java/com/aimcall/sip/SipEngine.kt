@@ -203,7 +203,7 @@ class SipEngine(
             ?: File(appContext.filesDir, "Music")
         val directory = File(musicDirectory, "AimCall")
         check(directory.exists() || directory.mkdirs()) { "Could not create the call-recording folder" }
-        return File(directory, "AimCall_${Date.now()}.wav")
+        return File(directory, "AimCall_${System.currentTimeMillis()}.wav")
     }
 
     fun startRecording(): String {
