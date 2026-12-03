@@ -154,14 +154,18 @@ class SipEngine(
         }
         val address = factory.createAddress(target) ?: error("Invalid destination")
 
-        // Initialize Linphone's native audio session for every SIP call.
-        // For ConnectionService calls, do this before creating the SIP media stream:
-        // Telecom can then apply its call route/focus through onCallAudioStateChanged.
-        // Skipping this initialization can leave the remote party with no microphone
-        // capture even though the call is connected and the receive path works.
-        sipCore.configureAudioSession()
+        // Android Telecom owns audio mode, focus, and physical endpoint routing for
+        // both CallsManager (in-app) and ConnectionService (system dialer) calls.
+        // Calling Linphone's configureAudioSession here can reconfigure AudioManager
+        // behind Telecom's back and force the media route back to the loudspeaker.
         if (telecomManagedAudio) {
-            Log.i(TAG, "External Telecom call: Linphone audio session initialized before SIP media; Telecom retains call routing")
+            Log.i(
+                TAG,
+                "Telecom-managed SIP call: skipping Linphone configureAudioSession; " +
+                    "audioMode=${audioManager.mode}; Telecom owns audio routing"
+            )
+        } else {
+            sipCore.configureAudioSession()
         }
         sipCore.setMicEnabled(true)
         val callParams = sipCore.createCallParams(null)
