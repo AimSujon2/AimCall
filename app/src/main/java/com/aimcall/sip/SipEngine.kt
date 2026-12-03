@@ -308,6 +308,7 @@ class SipEngine(
      * leaving Linphone's media engine on its own (often speaker) output.
      */
     fun syncTelecomAudioRoute(route: Int) {
+        requestedTelecomEndpointType = null
         requestedTelecomAudioRoute = route
         val sipCore = core ?: return
         applyTelecomAudioRoute(sipCore, activeCall ?: sipCore.currentCall, route)
@@ -315,6 +316,7 @@ class SipEngine(
 
     /** Apply the current Core-Telecom endpoint to Linphone's live media devices. */
     fun syncTelecomAudioEndpoint(endpointType: Int) {
+        requestedTelecomAudioRoute = null
         requestedTelecomEndpointType = endpointType
         val sipCore = core ?: return
         applyTelecomOutputRoute(sipCore, activeCall ?: sipCore.currentCall, endpointType)
