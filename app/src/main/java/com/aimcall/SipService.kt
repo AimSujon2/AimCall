@@ -173,7 +173,7 @@ class SipService : Service() {
         )
         telecomController = TelecomCallController(
             applicationContext,
-            onAnswerRequested = { runCatching { sipEngine.answerCall() } },
+            onAnswerRequested = { runCatching { sipEngine.answerCall(telecomManagedAudio = true) } },
             onDisconnectRequested = { terminateAndFinishCall("Call ended") },
             onCallAdded = { startCallForeground(); Unit },
             onAudioEndpointsChanged = { endpoints, current ->
@@ -302,7 +302,7 @@ class SipService : Service() {
         }
     }
 
-    fun makeCall(destination: String) = sipEngine.makeCall(destination)
+    fun makeCall(destination: String) = sipEngine.makeCall(destination, telecomManagedAudio = true)
 
     private fun handleExternalCall(destination: String) {
         if (destination.isBlank()) {
@@ -407,7 +407,7 @@ class SipService : Service() {
         }
         if (!::telecomController.isInitialized || !telecomController.answerFromUi()) {
             // Keep the fallback on the same Telecom-owned audio path as the normal in-app answer.
-            sipEngine.answerCall()
+            sipEngine.answerCall(telecomManagedAudio = true)
         }
     }
     fun declineOrHangUp() {
