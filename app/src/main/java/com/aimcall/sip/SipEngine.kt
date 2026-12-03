@@ -274,10 +274,18 @@ class SipEngine(
         check(call.state == Call.State.StreamsRunning || call.state == Call.State.Paused) {
             "Speaker is available during a connected call"
         }
-        val targetType = if (enabled) AudioDevice.Type.Speaker else AudioDevice.Type.Earpiece
-        val output = sipCore.extendedAudioDevices.firstOrNull {
-            it.type == targetType && it.hasCapability(AudioDevice.Capabilities.CapabilityPlay)
-        } ?: error(if (enabled) "Speaker output is not available" else "Phone earpiece is not available")
+        val outputTypes = if (enabled) {
+            listOf(AudioDevice.Type.Speaker)
+        } else {
+            // On Android a connected 3.5 mm headset replaces the earpiece route.
+            // Prefer its playback device instead of explicitly selecting Earpiece.
+            listOf(AudioDevice.Type.Headset, AudioDevice.Type.Headphones, AudioDevice.Type.Earpiece)
+        }
+        val output = outputTypes.firstNotNullOfOrNull { type ->
+            sipCore.extendedAudioDevices.firstOrNull {
+                it.type == type && it.hasCapability(AudioDevice.Capabilities.CapabilityPlay)
+            }
+        } ?: error(if (enabled) "Speaker output is not available" else "Wired headset or earpiece output is not available")
         // Apply to the current call and Core so the selected route remains consistent.
         call.setOutputAudioDevice(output)
         sipCore.setOutputAudioDevice(output)
