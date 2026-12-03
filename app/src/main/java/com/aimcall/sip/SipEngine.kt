@@ -110,6 +110,16 @@ class SipEngine(
         core = sipCore
         sipCore.addListener(listener)
         try {
+            // AimCall delegates physical audio endpoint arbitration to Android Telecom.
+            // Liblinphone's default Android soundcard routing can otherwise switch
+            // AudioManager back to speakerphone after Telecom selects a wired headset.
+            // This option is documented by Liblinphone for Telecom-managed Android apps.
+            sipCore.config.setBool("sound", "android_disable_audio_route_changes", true)
+            Log.i(
+                TAG,
+                "Liblinphone Android route changes disabled for Telecom-managed calls: " +
+                    sipCore.config.getBool("sound", "android_disable_audio_route_changes", false)
+            )
             check(sipCore.start() == 0) { "Liblinphone Core failed to start" }
 
         val identity = factory.createAddress("sip:$username@$domain")
