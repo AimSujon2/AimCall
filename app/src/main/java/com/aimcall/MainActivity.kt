@@ -83,11 +83,18 @@ class MainActivity : ComponentActivity() {
     private var callStatus by mutableStateOf("IDLE")
     private var callMessage by mutableStateOf("Ready when you are")
     private var isMuted by mutableStateOf(false)
+    private var isSpeakerOn by mutableStateOf(false)
+    private var isHeld by mutableStateOf(false)
     private var audioEndpoints by mutableStateOf<List<AudioEndpoint>>(emptyList())
     private var currentAudioEndpointId by mutableStateOf<String?>(null)
     private var registrationStatus by mutableStateOf("NOT CONNECTED")
     private var registrationMessage by mutableStateOf("Add your SIP account to get started")
     private var callHistory by mutableStateOf<List<CallHistoryEntry>>(emptyList())
+    private var currentCallAddress by mutableStateOf("")
+    private var currentCallNote by mutableStateOf("")
+    private var isRecording by mutableStateOf(false)
+    private var recordingFilePath by mutableStateOf("")
+    private val callNotesStore by lazy { CallNotesStore(this) }
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -101,12 +108,25 @@ class MainActivity : ComponentActivity() {
                         registrationMessage = message
                     }
                 },
-                onCallChanged = { _, state, message ->
+                onCallChanged = { call, state, message ->
                     runOnUiThread {
+                        if (call != null) {
+                            val address = runCatching { call.remoteAddress?.asStringUriOnly().orEmpty() }.getOrDefault("")
+                            if (address.isNotBlank() && address != currentCallAddress) {
+                                currentCallAddress = address
+                                currentCallNote = runCatching { callNotesStore.getNote(address) }.getOrDefault("")
+                                recordingFilePath = ""
+                                isRecording = false
+                            }
+                        }
                         callStatus = state?.name ?: "IDLE"
                         callMessage = message
+                        isHeld = state == Call.State.Paused
                         if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) {
+                            isRecording = false
                             isMuted = false
+                            isSpeakerOn = false
+                            isHeld = false
                         }
                     }
                 },
@@ -114,12 +134,16 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread {
                         audioEndpoints = endpoints
                         currentAudioEndpointId = current?.id
+                        isSpeakerOn = current?.type == CallEndpointCompat.TYPE_SPEAKER
                     }
                 },
                 onHistoryChanged = { entries ->
                     runOnUiThread { callHistory = entries }
                 }
             )
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                sipService?.prepareForExternalCalls()
+            }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -156,15 +180,38 @@ class MainActivity : ComponentActivity() {
                     onSurface = TextPrimary
                 )
             ) {
-                AimCallScreen(
+                AimCallScreenModern(
                     registrationStatus = registrationStatus,
                     registrationMessage = registrationMessage,
                     callStatus = callStatus,
                     callMessage = callMessage,
                     isMuted = isMuted,
+                    isSpeakerOn = isSpeakerOn,
+                    isHeld = isHeld,
                     audioEndpoints = audioEndpoints,
                     currentAudioEndpointId = currentAudioEndpointId,
                     callHistory = callHistory,
+                    currentCallNote = currentCallNote,
+                    isRecording = isRecording,
+                    recordingFilePath = recordingFilePath,
+                    onToggleRecording = {
+                        try {
+                            if (isRecording) {
+                                recordingFilePath = checkNotNull(sipService) { "SIP service is starting" }.stopCallRecording().orEmpty()
+                                isRecording = false
+                            } else {
+                                recordingFilePath = checkNotNull(sipService) { "SIP service is starting" }.startCallRecording()
+                                isRecording = true
+                            }
+                        } catch (error: Exception) {
+                            callMessage = error.message ?: "Could not change recording state"
+                        }
+                    },
+                    onSaveCallNote = { note ->
+                        currentCallNote = note
+                        runCatching { callNotesStore.saveNote(currentCallAddress, note) }
+                            .onFailure { callMessage = it.message ?: "Could not save call note securely" }
+                    },
                     onCopyCallAddress = { address ->
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("Call address", address))
@@ -224,6 +271,15 @@ class MainActivity : ComponentActivity() {
                             callMessage = error.message ?: "Could not change microphone state"
                         }
                     },
+                    onToggleSpeaker = {
+                        try {
+                            val next = !isSpeakerOn
+                            checkNotNull(sipService) { "SIP service is starting" }.setSpeakerEnabled(next)
+                            isSpeakerOn = next
+                        } catch (error: Exception) {
+                            callMessage = error.message ?: "Could not change speaker output"
+                        }
+                    },
                     onCall = { destination ->
                         if (!hasMicrophonePermission()) {
                             ActivityCompat.requestPermissions(
@@ -263,6 +319,15 @@ class MainActivity : ComponentActivity() {
                             checkNotNull(sipService) { "SIP service is starting" }.declineOrHangUp()
                         } catch (error: Exception) {
                             callMessage = error.message ?: "Could not end the call"
+                        }
+                    },
+                    onToggleHold = {
+                        try {
+                            val next = !isHeld
+                            checkNotNull(sipService) { "SIP service is starting" }.setCallHeld(next)
+                            isHeld = next
+                        } catch (error: Exception) {
+                            callMessage = error.message ?: "Could not change hold state"
                         }
                     },
                     onSendDtmf = { digit ->
@@ -323,6 +388,11 @@ class MainActivity : ComponentActivity() {
 
     private fun hasMicrophonePermission(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    override fun onResume() {
+        super.onResume()
+        if (serviceBound) sipService?.prepareForExternalCalls()
+    }
 
     override fun onDestroy() {
         sipService?.setCallbacks(null, null, null, null)

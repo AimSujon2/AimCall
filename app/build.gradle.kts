@@ -4,28 +4,44 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val uploadStoreFile = System.getenv("AIMCALL_UPLOAD_STORE_FILE")
+val uploadStorePassword = System.getenv("AIMCALL_UPLOAD_STORE_PASSWORD")
+val uploadKeyAlias = System.getenv("AIMCALL_UPLOAD_KEY_ALIAS")
+val uploadKeyPassword = System.getenv("AIMCALL_UPLOAD_KEY_PASSWORD")
+val hasUploadSigning = listOf(
+    uploadStoreFile, uploadStorePassword, uploadKeyAlias, uploadKeyPassword
+).all { !it.isNullOrBlank() }
+
 android {
     namespace = "com.aimcall"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.aimcall"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        targetSdk = 36
+        versionCode = 4
+        versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // AimCall currently targets 64-bit Android devices. Exclude the bundled 32-bit ZXing binary, which is not 16 KB ELF-page aligned.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     buildFeatures { compose = true }
 
-    // Build only the arm64 APK used by the target phone.
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("arm64-v8a")
-            isUniversalApk = false
+    // Play App Bundles let Google Play generate device-optimised APKs for each ABI.
+    // Do not restrict the bundle to the developer's current test phone.
+    if (hasUploadSigning) {
+        signingConfigs {
+            create("playRelease") {
+                storeFile = file(uploadStoreFile!!)
+                storePassword = uploadStorePassword
+                keyAlias = uploadKeyAlias
+                keyPassword = uploadKeyPassword
+            }
         }
     }
 
@@ -33,7 +49,9 @@ android {
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            if (hasUploadSigning) {
+                signingConfig = signingConfigs.getByName("playRelease")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -62,7 +80,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.core:core:1.15.0")
-    implementation("androidx.core:core-telecom:1.0.0")
+    implementation("androidx.core:core-telecom:1.0.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.linphone:linphone-sdk-android:5.5.42")
     debugImplementation("androidx.compose.ui:ui-tooling")

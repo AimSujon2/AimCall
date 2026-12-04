@@ -1,6 +1,9 @@
 package com.aimcall.sip
 
 import android.content.Context
+import android.media.AudioManager
+import android.os.Build
+import android.os.Environment
 import android.util.Log
 import org.linphone.core.Account
 import org.linphone.core.AudioDevice
@@ -10,6 +13,8 @@ import org.linphone.core.Call
 import org.linphone.core.Factory
 import org.linphone.core.RegistrationState
 import org.linphone.core.TransportType
+import androidx.core.telecom.CallEndpointCompat
+import java.io.File
 
 /**
  * Owns one Liblinphone Core instance and a single SIP account.
@@ -21,11 +26,16 @@ class SipEngine(
     private val onCallChanged: (Call?, Call.State?, String) -> Unit
 ) {
     private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(AudioManager::class.java)
     private val factory = Factory.instance()
     private var core: Core? = null
     private var account: Account? = null
     private var activeCall: Call? = null
     private var registeredDomain: String? = null
+    private var recordingFile: File? = null
+    private var recordingActive = false
+    @Volatile private var requestedTelecomEndpointType: Int? = null
+    @Volatile private var requestedTelecomAudioRoute: Int? = null
 
     private val listener = object : CoreListenerStub() {
         override fun onAudioDevicesListUpdated(core: Core) {
@@ -35,6 +45,9 @@ class SipEngine(
                     "defaultInput=${core.defaultInputAudioDevice?.deviceName}; " +
                     "defaultOutput=${core.defaultOutputAudioDevice?.deviceName}"
             )
+            val call = activeCall ?: core.currentCall
+            requestedTelecomEndpointType?.let { applyTelecomOutputRoute(core, call, it) }
+            requestedTelecomAudioRoute?.let { applyTelecomAudioRoute(core, call, it) }
         }
 
         override fun onAudioDeviceChanged(core: Core, audioDevice: AudioDevice) {
@@ -68,18 +81,19 @@ class SipEngine(
                     core.setDefaultInputAudioDevice(input)
                     call.setInputAudioDevice(input)
                 }
-                Log.i(
-                    TAG,
-                    "SIP media active; input=${call.inputAudioDevice?.deviceName}; " +
-                        "defaultInput=${core.defaultInputAudioDevice?.deviceName}; " +
-                        "output=${call.outputAudioDevice?.deviceName}; " +
-                        "micEnabled=${core.isMicEnabled()}; " +
-                        "callMuted=${call.getMicrophoneMuted()}"
-                )
                 core.setMicEnabled(true)
                 call.setMicrophoneMuted(false)
+                requestedTelecomEndpointType?.let { applyTelecomOutputRoute(core, call, it) }
+                requestedTelecomAudioRoute?.let { applyTelecomAudioRoute(core, call, it) }
+                logCaptureDiagnostics(core, call, "StreamsRunning")
             }
-            activeCall = if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) null else call
+            if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) {
+                if (recordingActive) runCatching { call.stopRecording() }
+                recordingActive = false
+                activeCall = null
+            } else {
+                activeCall = call
+            }
             onCallChanged(activeCall, state, message)
         }
     }
@@ -96,6 +110,18 @@ class SipEngine(
         core = sipCore
         sipCore.addListener(listener)
         try {
+            // AimCall uses Core-Telecom for call coordination, but Liblinphone owns
+            // the SIP media stream. Keep Liblinphone's Android audio-device routing
+            // enabled so selecting a Linphone AudioDevice reaches Android's audio
+            // backend instead of changing only the SDK's logical device selection.
+            // Do not call AudioManager.setCommunicationDevice(): Core-Telecom owns
+            // the physical endpoint request through requestEndpointChange().
+            sipCore.config.setBool("sound", "android_disable_audio_route_changes", false)
+            Log.i(
+                TAG,
+                "Liblinphone Android route changes enabled: " +
+                    sipCore.config.getBool("sound", "android_disable_audio_route_changes", true)
+            )
             check(sipCore.start() == 0) { "Liblinphone Core failed to start" }
 
         val identity = factory.createAddress("sip:$username@$domain")
@@ -127,7 +153,7 @@ class SipEngine(
         }
     }
 
-    fun makeCall(destination: String) {
+    fun makeCall(destination: String, telecomManagedAudio: Boolean = false) {
         val sipCore = core ?: error("Connect the SIP account first")
         require(destination.isNotBlank()) { "Enter a phone number or SIP address" }
         check(account != null) { "SIP account is not ready" }
@@ -140,15 +166,24 @@ class SipEngine(
         }
         val address = factory.createAddress(target) ?: error("Invalid destination")
 
-        // Liblinphone requires its audio session to be configured when an outgoing
-        // call is started, including calls initiated through Android Telecom.
-        // Telecom still owns the system call UI and endpoint arbitration.
-        sipCore.configureAudioSession()
+        // Configure the Linphone media session before creating its audio stream.
+        // Core-Telecom still owns the physical endpoint request; this configures
+        // Linphone's VoIP audio session so its stream participates in call routing.
+        runCatching { sipCore.configureAudioSession() }
+            .onFailure { Log.e(TAG, "Could not configure Linphone audio session before outgoing call", it) }
+        Log.i(
+            TAG,
+            "Outgoing audio session prepared: telecomManaged=${telecomManagedAudio}; " +
+                "audioMode=${audioManager.mode}; stream=STREAM_VOICE_CALL expected by Core-Telecom"
+        )
         sipCore.setMicEnabled(true)
         val callParams = sipCore.createCallParams(null)
             ?: error("Could not create call audio parameters")
         callParams.setAudioEnabled(true)
         callParams.setMicEnabled(true)
+        recordingFile = createRecordingFile()
+        callParams.setRecordFile(recordingFile?.absolutePath)
+        // Setting an output file does not start recording. Recording remains opt-in.
         // Bind the capture endpoint into call creation, not only after media starts.
         sipCore.defaultInputAudioDevice?.let(callParams::setInputAudioDevice)
         val call = sipCore.inviteAddressWithParams(address, callParams)
@@ -158,22 +193,63 @@ class SipEngine(
         activeCall = call
     }
 
-    fun answerCall() {
+    fun answerCall(telecomManagedAudio: Boolean = false) {
         val sipCore = core ?: error("Connect the SIP account first")
         val call = activeCall ?: sipCore.currentCall ?: error("No incoming call")
-        // Liblinphone requires audio-session setup from the incoming-answer path.
-        // Avoid forcing a specific device: Android/Linphone detect wired and
-        // Bluetooth routes dynamically and keep their input/output paired.
-        sipCore.configureAudioSession()
+        // Prepare the Linphone VoIP audio session before accepting media.
+        // Telecom remains responsible for choosing the physical audio endpoint.
+        runCatching { sipCore.configureAudioSession() }
+            .onFailure { Log.e(TAG, "Could not configure Linphone audio session before answering", it) }
+        Log.i(
+            TAG,
+            "Answer audio session prepared: telecomManaged=${telecomManagedAudio}; " +
+                "audioMode=${audioManager.mode}; stream=STREAM_VOICE_CALL expected by Core-Telecom"
+        )
         sipCore.setMicEnabled(true)
         sipCore.defaultInputAudioDevice?.let(call::setInputAudioDevice)
-        check(call.accept() == 0) { "Could not answer the call" }
+        val callParams = sipCore.createCallParams(call) ?: error("Could not prepare incoming call parameters")
+        callParams.setAudioEnabled(true)
+        callParams.setMicEnabled(true)
+        recordingFile = createRecordingFile()
+        callParams.setRecordFile(recordingFile?.absolutePath)
+        check(call.acceptWithParams(callParams) == 0) { "Could not answer the call" }
         call.setMicrophoneMuted(false)
     }
 
     fun declineOrHangUp() {
         val call = activeCall ?: core?.currentCall ?: return
         call.terminate()
+    }
+
+    private fun createRecordingFile(): File {
+        val musicDirectory = appContext.getExternalFilesDir(Environment.DIRECTORY_MUSIC)
+            ?: File(appContext.filesDir, "Music")
+        val directory = File(musicDirectory, "AimCall")
+        check(directory.exists() || directory.mkdirs()) { "Could not create the call-recording folder" }
+        return File(directory, "AimCall_${System.currentTimeMillis()}.wav")
+    }
+
+    fun startRecording(): String {
+        val sipCore = core ?: error("SIP engine is not ready")
+        val call = activeCall ?: sipCore.currentCall ?: error("No active call")
+        check(call.state == Call.State.StreamsRunning) { "Connect the call before starting a recording" }
+        check(!recordingActive) { "Call recording is already active" }
+        val output = recordingFile ?: createRecordingFile().also { recordingFile = it }
+        call.startRecording()
+        recordingActive = true
+        Log.i(TAG, "Call recording started: " + output.name)
+        return output.absolutePath
+    }
+
+    fun stopRecording(): String? {
+        val call = activeCall ?: core?.currentCall
+        if (!recordingActive) return recordingFile?.absolutePath
+        runCatching { call?.stopRecording() }
+            .onFailure { Log.e(TAG, "Could not stop call recording cleanly", it) }
+        recordingActive = false
+        val path = recordingFile?.absolutePath
+        Log.i(TAG, "Call recording stopped: " + recordingFile?.name)
+        return path
     }
 
     fun sendDtmf(digit: Char) {
@@ -186,7 +262,45 @@ class SipEngine(
     fun setMuted(muted: Boolean) {
         val sipCore = core ?: error("Connect the SIP account first")
         check(sipCore.inCall()) { "Mute is available during a call" }
+        val call = activeCall ?: sipCore.currentCall
+        // Keep both the Core capture gate and the active Call mute state in sync.
         sipCore.setMicEnabled(!muted)
+        call?.setMicrophoneMuted(muted)
+        Log.i(TAG, "Local mute changed: muted=${muted}; coreMic=${sipCore.isMicEnabled()}; callMuted=${call?.getMicrophoneMuted()}")
+    }
+
+    fun setSpeakerEnabled(enabled: Boolean) {
+        val sipCore = core ?: error("Connect the SIP account first")
+        val call = activeCall ?: sipCore.currentCall ?: error("No active call")
+        check(call.state == Call.State.StreamsRunning || call.state == Call.State.Paused) {
+            "Speaker is available during a connected call"
+        }
+        val outputTypes = if (enabled) {
+            listOf(AudioDevice.Type.Speaker)
+        } else {
+            // On Android a connected 3.5 mm headset replaces the earpiece route.
+            // Prefer its playback device instead of explicitly selecting Earpiece.
+            listOf(AudioDevice.Type.Headset, AudioDevice.Type.Headphones, AudioDevice.Type.Earpiece)
+        }
+        val output = outputTypes.firstNotNullOfOrNull { type ->
+            sipCore.extendedAudioDevices.firstOrNull {
+                it.type == type && it.hasCapability(AudioDevice.Capabilities.CapabilityPlay)
+            }
+        } ?: error(if (enabled) "Speaker output is not available" else "Wired headset or earpiece output is not available")
+        // Apply to the current call and Core so the selected route remains consistent.
+        call.setOutputAudioDevice(output)
+        sipCore.setOutputAudioDevice(output)
+        Log.i(TAG, "Speaker route changed: enabled=${enabled}; output=${output.deviceName}; type=${output.type}")
+    }
+
+    fun setCallHeld(held: Boolean) {
+        val sipCore = core ?: error("Connect the SIP account first")
+        val call = activeCall ?: sipCore.currentCall ?: error("No active call")
+        check(call.state == Call.State.StreamsRunning || call.state == Call.State.Paused) {
+            "Hold is available during a connected call"
+        }
+        val result = if (held) call.pause() else call.resume()
+        check(result == 0) { if (held) "Could not put the call on hold" else "Could not resume the call" }
     }
 
     /**
@@ -211,21 +325,140 @@ class SipEngine(
         )
     }
 
-    /** Record Android Telecom's route; Liblinphone performs device discovery/routing. */
+    /**
+     * Android's legacy Telecom ConnectionService reports the selected route as
+     * CallAudioState bit flags. Previously this method only logged the route,
+     * leaving Linphone's media engine on its own (often speaker) output.
+     */
     fun syncTelecomAudioRoute(route: Int) {
-        val routeName = when (route) {
-            1 -> "EARPIECE"
-            2 -> "BLUETOOTH"
-            4 -> "WIRED_HEADSET"
-            8 -> "SPEAKER"
-            else -> "UNKNOWN($route)"
-        }
-        Log.i(TAG, "Android Telecom selected route=$routeName; devices=${core?.let(::describeAudioDevices)}")
+        requestedTelecomEndpointType = null
+        requestedTelecomAudioRoute = route
+        val sipCore = core ?: return
+        applyTelecomAudioRoute(sipCore, activeCall ?: sipCore.currentCall, route)
     }
 
-    /** Record AndroidX Core-Telecom's endpoint without overriding Linphone's device selection. */
+    /** Apply the current Core-Telecom endpoint to Linphone's live media devices. */
     fun syncTelecomAudioEndpoint(endpointType: Int) {
-        Log.i(TAG, "AndroidX Telecom endpoint type=$endpointType; devices=${core?.let(::describeAudioDevices)}")
+        requestedTelecomAudioRoute = null
+        requestedTelecomEndpointType = endpointType
+        val sipCore = core ?: return
+        applyTelecomOutputRoute(sipCore, activeCall ?: sipCore.currentCall, endpointType)
+    }
+
+    private fun applyTelecomAudioRoute(sipCore: Core, call: Call?, route: Int) {
+        when (route) {
+            1 -> applyLinphoneAudioRoute(
+                sipCore, call, "Telecom EARPIECE",
+                listOf(AudioDevice.Type.Earpiece),
+                listOf(AudioDevice.Type.Microphone)
+            )
+            2 -> applyLinphoneAudioRoute(
+                sipCore, call, "Telecom BLUETOOTH",
+                listOf(AudioDevice.Type.Bluetooth, AudioDevice.Type.HearingAid, AudioDevice.Type.BluetoothA2DP),
+                listOf(AudioDevice.Type.Bluetooth, AudioDevice.Type.HearingAid, AudioDevice.Type.Microphone)
+            )
+            4 -> applyLinphoneAudioRoute(
+                sipCore, call, "Telecom WIRED_HEADSET",
+                listOf(AudioDevice.Type.Headset, AudioDevice.Type.Headphones),
+                listOf(AudioDevice.Type.Headset, AudioDevice.Type.Microphone)
+            )
+            8 -> applyLinphoneAudioRoute(
+                sipCore, call, "Telecom SPEAKER",
+                listOf(AudioDevice.Type.Speaker),
+                listOf(AudioDevice.Type.Microphone)
+            )
+            else -> Log.w(TAG, "Unsupported Telecom audio route=$route; devices=${describeAudioDevices(sipCore)}")
+        }
+    }
+
+    private fun applyTelecomOutputRoute(sipCore: Core, call: Call?, endpointType: Int) {
+        val outputTypes = when (endpointType) {
+            CallEndpointCompat.TYPE_EARPIECE -> listOf(AudioDevice.Type.Earpiece)
+            CallEndpointCompat.TYPE_SPEAKER -> listOf(AudioDevice.Type.Speaker)
+            CallEndpointCompat.TYPE_BLUETOOTH -> listOf(AudioDevice.Type.Bluetooth, AudioDevice.Type.HearingAid, AudioDevice.Type.BluetoothA2DP)
+            CallEndpointCompat.TYPE_WIRED_HEADSET -> listOf(AudioDevice.Type.Headset, AudioDevice.Type.Headphones)
+            CallEndpointCompat.TYPE_STREAMING -> listOf(AudioDevice.Type.Hdmi, AudioDevice.Type.AuxLine, AudioDevice.Type.GenericUsb)
+            else -> emptyList()
+        }
+        val inputTypes = when (endpointType) {
+            CallEndpointCompat.TYPE_BLUETOOTH -> listOf(AudioDevice.Type.Bluetooth, AudioDevice.Type.HearingAid, AudioDevice.Type.Microphone)
+            CallEndpointCompat.TYPE_WIRED_HEADSET -> listOf(AudioDevice.Type.Headset, AudioDevice.Type.Microphone)
+            else -> listOf(AudioDevice.Type.Microphone)
+        }
+        applyLinphoneAudioRoute(sipCore, call, "Core-Telecom endpoint=$endpointType", outputTypes, inputTypes)
+    }
+
+    /**
+     * Linphone owns the SIP media streams while Android Telecom owns endpoint
+     * arbitration. Mirror Telecom's confirmed endpoint into the active Linphone
+     * Call as well as the Core. Select a matching record-capable input too, so a
+     * wired/Bluetooth headset uses its microphone rather than the phone mic.
+     */
+    private fun applyLinphoneAudioRoute(
+        sipCore: Core,
+        call: Call?,
+        source: String,
+        outputTypes: List<AudioDevice.Type>,
+        inputTypes: List<AudioDevice.Type>
+    ) {
+        if (call == null || (call.state != Call.State.StreamsRunning && call.state != Call.State.Paused)) {
+            Log.i(TAG, "Audio route queued: source=$source; callState=${call?.state}")
+            return
+        }
+        val devices = sipCore.extendedAudioDevices
+        val output = devices.firstOrNull { device ->
+            device.type in outputTypes && device.hasCapability(AudioDevice.Capabilities.CapabilityPlay)
+        }
+        if (output == null) {
+            Log.w(TAG, "No Linphone playback device for $source; wanted=$outputTypes; available=${describeAudioDevices(sipCore)}")
+            return
+        }
+        val input = devices.firstOrNull { device ->
+            device.type in inputTypes && device.hasCapability(AudioDevice.Capabilities.CapabilityRecord)
+        } ?: sipCore.defaultInputAudioDevice
+
+        runCatching {
+            // setOutputAudioDevice changes an already-running call; defaultOutput
+            // alone only affects calls created later.
+            sipCore.setOutputAudioDevice(output)
+            call.setOutputAudioDevice(output)
+            sipCore.setDefaultOutputAudioDevice(output)
+            if (input != null) {
+                call.setInputAudioDevice(input)
+                sipCore.setDefaultInputAudioDevice(input)
+            }
+            Log.i(
+                TAG,
+                "Applied $source: output=${output.deviceName}/${output.type}; " +
+                    "input=${input?.deviceName}/${input?.type}; " +
+                    "actualCallOutput=${call.outputAudioDevice?.deviceName}; " +
+                    "actualCallInput=${call.inputAudioDevice?.deviceName}"
+            )
+        }.onFailure { Log.e(TAG, "Could not apply $source; available=${describeAudioDevices(sipCore)}", it) }
+    }
+
+    /**
+     * Capture-path diagnostics for one-way audio on Telecom-managed SIP calls.
+     * This observes Android's active AudioRecord configuration without changing
+     * Telecom routing, audio mode, microphone mute, or input source.
+     */
+    private fun logCaptureDiagnostics(sipCore: Core, call: Call, reason: String) {
+        val configs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching { audioManager.activeRecordingConfigurations }.getOrNull()
+        } else null
+        val active = configs?.joinToString(separator = " || ") { config ->
+            "source=${config.clientAudioSource},session=${config.clientAudioSessionId}," +
+                "silenced=${config.isClientSilenced},device=${config.audioDevice?.productName}"
+        } ?: "unavailable"
+        Log.i(
+            TAG,
+            "CAPTURE_DIAG reason=$reason; sdk=${Build.VERSION.SDK_INT}; " +
+                "audioMode=${audioManager.mode}; systemMicMuted=${audioManager.isMicrophoneMute}; " +
+                "coreMic=${sipCore.isMicEnabled()}; callMuted=${call.getMicrophoneMuted()}; " +
+                "callInput=${call.inputAudioDevice?.deviceName}; " +
+                "defaultInput=${sipCore.defaultInputAudioDevice?.deviceName}; " +
+                "devices=${describeAudioDevices(sipCore)}; activeRecordings=[$active]"
+        )
     }
 
     private fun describeAudioDevices(sipCore: Core): String =
@@ -240,6 +473,8 @@ class SipEngine(
     fun unregister() {
         val oldCore = core ?: return
         try {
+            if (recordingActive) runCatching { (activeCall ?: oldCore.currentCall)?.stopRecording() }
+            recordingActive = false
             account?.let { oldCore.removeAccount(it) }
             oldCore.removeListener(listener)
             oldCore.stop()

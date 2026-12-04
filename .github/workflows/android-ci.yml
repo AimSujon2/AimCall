@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -27,32 +27,97 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
-      - name: Build one arm64 release APK
-        run: gradle --no-daemon :app:assembleRelease
-      - name: Verify single APK output
+          gradle-version: "8.11.1"
+      - name: Check Maven repository connectivity
+        shell: bash
+        run: |
+          set -u
+          urls=(
+            "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-reflect/2.0.20/kotlin-reflect-2.0.20.pom"
+            "https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.7/asm-9.7.pom"
+            "https://dl.google.com/dl/android/maven2/com/android/tools/build/gradle/8.9.1/gradle-8.9.1.pom"
+          )
+          for url in "${urls[@]}"; do
+            echo "Checking $url"
+            curl --fail --location --silent --show-error --retry 3 --retry-all-errors --retry-delay 2 --output /dev/null --write-out "HTTP %{http_code} in %{time_total}s\\n" "$url"
+          done
+      - name: Build debug APK and unsigned release AAB
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            echo "Gradle build attempt $attempt/3"
+            if gradle --no-daemon --refresh-dependencies --stacktrace :app:assembleDebug :app:bundleRelease; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Dependency/build attempt failed; retrying in $((attempt * 15)) seconds."
+              sleep $((attempt * 15))
+            fi
+          done
+          echo "::error::Gradle build failed after 3 attempts."
+          exit 1
+      - name: Verify APK output
         id: apk
         shell: bash
         run: |
-          mapfile -t APKS < <(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk')
+          set -euo pipefail
+          mapfile -t APKS < <(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk')
           if [ "${#APKS[@]}" -ne 1 ]; then
-            echo "Expected exactly one APK, found ${#APKS[@]}"
-            printf '%s\n' "${APKS[@]}"
+            echo "Expected exactly one debug APK, found ${#APKS[@]}"
+            printf '%s\\n' "${APKS[@]}"
             exit 1
           fi
           echo "path=${APKS[0]}" >> "$GITHUB_OUTPUT"
-      - name: Publish direct APK download
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="aimcall-build-${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" "${{ steps.apk.outputs.path }}#AimCall APK" \
-            --title "AimCall build ${GITHUB_RUN_NUMBER}" \
-            --notes "Single arm64 Release APK for POCO X4 Pro 5G."
-      - name: Upload APK artifact
+          sha256sum "${APKS[0]}" > "${APKS[0]}.sha256"
+      - name: Upload debug APK for device testing
         uses: actions/upload-artifact@v4
         with:
-          name: aimcall-arm64-apk
-          path: ${{ steps.apk.outputs.path }}
+          name: aimcall-debug-test-apk
+          path: |
+            ${{ steps.apk.outputs.path }}
+            ${{ steps.apk.outputs.path }}.sha256
+          if-no-files-found: error
+      - name: Verify unsigned release bundle and 16 KB native alignment
+        id: release_aab
+        shell: bash
+        run: |
+          set -euo pipefail
+          AAB="app/build/outputs/bundle/release/app-release.aab"
+          test -s "$AAB"
+          mapfile -t NATIVE_LIBS < <(unzip -Z1 "$AAB" | grep -E '\.so$' || true)
+          if [ "${#NATIVE_LIBS[@]}" -eq 0 ]; then
+            echo "::error::Expected native shared libraries in the Linphone-based bundle."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/aimcall-native-check"
+          for entry in "${NATIVE_LIBS[@]}"; do
+            so="$RUNNER_TEMP/aimcall-native-check/$(basename "$entry")"
+            unzip -p "$AAB" "$entry" > "$so"
+            # Wide output keeps every program header on one line.
+            # The previous non-wide parser read wrapped continuation lines and could report 0.
+            while read -r offset vaddr alignment; do
+              align_value=$((alignment))
+              offset_value=$((offset))
+              vaddr_value=$((vaddr))
+              if (( align_value < 16384 )); then
+                echo "::error::16 KB incompatible ELF LOAD alignment: $entry align=$alignment"
+                exit 1
+              fi
+              if (( (offset_value % 16384) != (vaddr_value % 16384) )); then
+                echo "::error::16 KB incompatible ELF LOAD segment congruence: $entry offset=$offset vaddr=$vaddr"
+                exit 1
+              fi
+            done < <(readelf -lW "$so" | awk '$1 == "LOAD" { print $2, $3, $NF }')
+          done
+          sha256sum "$AAB" > "$AAB.sha256"
+          echo "path=$AAB" >> "$GITHUB_OUTPUT"
+          echo "All bundled native libraries have 16 KB-compatible LOAD alignment."
+      - name: Upload verified unsigned release AAB preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: aimcall-unsigned-aab-preview
+          path: |
+            ${{ steps.release_aab.outputs.path }}
+            ${{ steps.release_aab.outputs.path }}.sha256
           if-no-files-found: error

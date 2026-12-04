@@ -2,6 +2,7 @@ package com.aimcall.telecom
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import android.telecom.DisconnectCause
 import androidx.core.telecom.CallAttributesCompat
 import androidx.core.telecom.CallControlResult
@@ -103,8 +104,10 @@ class TelecomCallController(
                                 }
                             }
                             Action.Disconnect -> {
+                                // This action is sent by the app after it has already
+                                // initiated SIP termination. Do not call back into the
+                                // service and re-enter its hangup path.
                                 callControl.disconnect(DisconnectCause(DisconnectCause.LOCAL))
-                                onDisconnectRequested()
                             }
                             Action.Activate -> {
                                 callControl.setActive()
@@ -118,7 +121,14 @@ class TelecomCallController(
                                     // Resolve the exact framework endpoint from the latest endpoint flow.
                                     latestFrameworkEndpoints.firstOrNull { it.identifier.toString() == selected.id }
                                 }
-                                if (target != null) callControl.requestEndpointChange(target)
+                                if (target != null) {
+                                    when (val result = callControl.requestEndpointChange(target)) {
+                                        is CallControlResult.Success -> Log.i(TAG, "Telecom endpoint request accepted: id=${target.identifier}, type=${target.type}")
+                                        is CallControlResult.Error -> Log.e(TAG, "Telecom endpoint request rejected: id=${target.identifier}, type=${target.type}, error=${result}")
+                                    }
+                                } else {
+                                    Log.e(TAG, "Telecom endpoint request failed: requestedId=${action.id}; available=${latestEndpoints}")
+                                }
                             }
                         }
                     }
@@ -153,9 +163,29 @@ class TelecomCallController(
     fun selectEndpoint(id: String): Boolean =
         actions?.trySend(Action.SelectEndpoint(id))?.isSuccess == true
 
+    fun selectSpeaker(enabled: Boolean): Boolean {
+        val targetTypes = if (enabled) {
+            listOf(CallEndpointCompat.TYPE_SPEAKER)
+        } else {
+            // A 3.5 mm headset replaces the earpiece route. Prefer the wired
+            // endpoint when the user turns speakerphone off.
+            listOf(CallEndpointCompat.TYPE_WIRED_HEADSET, CallEndpointCompat.TYPE_EARPIECE)
+        }
+        val endpoint = targetTypes.firstNotNullOfOrNull { type ->
+            latestEndpoints.firstOrNull { it.type == type }
+        } ?: run {
+            Log.e(TAG, "No Telecom endpoint for speakerEnabled=$enabled; available=$latestEndpoints")
+            return false
+        }
+        Log.i(TAG, "Selecting Telecom endpoint: speakerEnabled=$enabled; name=${endpoint.name}; type=${endpoint.type}")
+        return selectEndpoint(endpoint.id)
+    }
+
     fun markRemoteEnded() {
         actions?.trySend(Action.RemoteEnded)
     }
+
+    companion object { private const val TAG = "AimCall-TelecomAudio" }
 
     fun close() {
         callObserverJobs.forEach(Job::cancel)

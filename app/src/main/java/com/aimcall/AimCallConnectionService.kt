@@ -138,6 +138,10 @@ class AimCallConnectionService : ConnectionService() {
             if (!finished) setActive()
         }
 
+        fun finishLocal(cause: DisconnectCause) {
+            finish(cause)
+        }
+
         fun finish(cause: DisconnectCause) {
             if (finished) return
             finished = true
@@ -170,6 +174,10 @@ class AimCallConnectionService : ConnectionService() {
 
         fun cancelCall() {
             activeConnection?.finish(DisconnectCause(DisconnectCause.CANCELED, "Call cancelled"))
+        }
+
+        fun finishLocalCall() {
+            activeConnection?.finishLocal(DisconnectCause(DisconnectCause.LOCAL))
         }
     }
 }
