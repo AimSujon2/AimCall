@@ -110,15 +110,17 @@ class SipEngine(
         core = sipCore
         sipCore.addListener(listener)
         try {
-            // AimCall delegates physical audio endpoint arbitration to Android Telecom.
-            // Liblinphone's default Android soundcard routing can otherwise switch
-            // AudioManager back to speakerphone after Telecom selects a wired headset.
-            // This option is documented by Liblinphone for Telecom-managed Android apps.
-            sipCore.config.setBool("sound", "android_disable_audio_route_changes", true)
+            // AimCall uses Core-Telecom for call coordination, but Liblinphone owns
+            // the SIP media stream. Keep Liblinphone's Android audio-device routing
+            // enabled so selecting a Linphone AudioDevice reaches Android's audio
+            // backend instead of changing only the SDK's logical device selection.
+            // Do not call AudioManager.setCommunicationDevice(): Core-Telecom owns
+            // the physical endpoint request through requestEndpointChange().
+            sipCore.config.setBool("sound", "android_disable_audio_route_changes", false)
             Log.i(
                 TAG,
-                "Liblinphone Android route changes disabled for Telecom-managed calls: " +
-                    sipCore.config.getBool("sound", "android_disable_audio_route_changes", false)
+                "Liblinphone Android route changes enabled: " +
+                    sipCore.config.getBool("sound", "android_disable_audio_route_changes", true)
             )
             check(sipCore.start() == 0) { "Liblinphone Core failed to start" }
 
@@ -164,19 +166,16 @@ class SipEngine(
         }
         val address = factory.createAddress(target) ?: error("Invalid destination")
 
-        // Android Telecom owns audio mode, focus, and physical endpoint routing for
-        // both CallsManager (in-app) and ConnectionService (system dialer) calls.
-        // Calling Linphone's configureAudioSession here can reconfigure AudioManager
-        // behind Telecom's back and force the media route back to the loudspeaker.
-        if (telecomManagedAudio) {
-            Log.i(
-                TAG,
-                "Telecom-managed SIP call: skipping Linphone configureAudioSession; " +
-                    "audioMode=${audioManager.mode}; Telecom owns audio routing"
-            )
-        } else {
-            sipCore.configureAudioSession()
-        }
+        // Configure the Linphone media session before creating its audio stream.
+        // Core-Telecom still owns the physical endpoint request; this configures
+        // Linphone's VoIP audio session so its stream participates in call routing.
+        runCatching { sipCore.configureAudioSession() }
+            .onFailure { Log.e(TAG, "Could not configure Linphone audio session before outgoing call", it) }
+        Log.i(
+            TAG,
+            "Outgoing audio session prepared: telecomManaged=${telecomManagedAudio}; " +
+                "audioMode=${audioManager.mode}; stream=STREAM_VOICE_CALL expected by Core-Telecom"
+        )
         sipCore.setMicEnabled(true)
         val callParams = sipCore.createCallParams(null)
             ?: error("Could not create call audio parameters")
@@ -197,13 +196,15 @@ class SipEngine(
     fun answerCall(telecomManagedAudio: Boolean = false) {
         val sipCore = core ?: error("Connect the SIP account first")
         val call = activeCall ?: sipCore.currentCall ?: error("No incoming call")
-        // Telecom owns the system audio session for ConnectionService calls.
-        // Keep Linphone's capture enabled without resetting Android's call route.
-        if (telecomManagedAudio) {
-            Log.i(TAG, "External Telecom answer: leaving Android audio session configuration to Telecom")
-        } else {
-            sipCore.configureAudioSession()
-        }
+        // Prepare the Linphone VoIP audio session before accepting media.
+        // Telecom remains responsible for choosing the physical audio endpoint.
+        runCatching { sipCore.configureAudioSession() }
+            .onFailure { Log.e(TAG, "Could not configure Linphone audio session before answering", it) }
+        Log.i(
+            TAG,
+            "Answer audio session prepared: telecomManaged=${telecomManagedAudio}; " +
+                "audioMode=${audioManager.mode}; stream=STREAM_VOICE_CALL expected by Core-Telecom"
+        )
         sipCore.setMicEnabled(true)
         sipCore.defaultInputAudioDevice?.let(call::setInputAudioDevice)
         val callParams = sipCore.createCallParams(call) ?: error("Could not prepare incoming call parameters")
