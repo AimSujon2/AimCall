@@ -54,7 +54,8 @@ class SipEngine(
             Log.i(
                 TAG,
                 "Linphone active device=${audioDevice.deviceName}; type=${audioDevice.type}; " +
-                    "input=${core.inputAudioDevice?.deviceName}; output=${core.outputAudioDevice?.deviceName}"
+                    "input=${core.inputAudioDevice?.deviceName}; output=${core.outputAudioDevice?.deviceName}; " +
+                    "androidRoute={${describeAndroidAudioRouting()}}"
             )
         }
 
@@ -333,6 +334,7 @@ class SipEngine(
     fun syncTelecomAudioRoute(route: Int) {
         requestedTelecomEndpointType = null
         requestedTelecomAudioRoute = route
+        Log.i(TAG, "Legacy Telecom route received: route=$route; androidRoute={${describeAndroidAudioRouting()}}")
         val sipCore = core ?: return
         applyTelecomAudioRoute(sipCore, activeCall ?: sipCore.currentCall, route)
     }
@@ -341,6 +343,7 @@ class SipEngine(
     fun syncTelecomAudioEndpoint(endpointType: Int) {
         requestedTelecomAudioRoute = null
         requestedTelecomEndpointType = endpointType
+        Log.i(TAG, "Core-Telecom endpoint received: type=$endpointType; androidRoute={${describeAndroidAudioRouting()}}")
         val sipCore = core ?: return
         applyTelecomOutputRoute(sipCore, activeCall ?: sipCore.currentCall, endpointType)
     }
@@ -432,7 +435,8 @@ class SipEngine(
                 "Applied $source: output=${output.deviceName}/${output.type}; " +
                     "input=${input?.deviceName}/${input?.type}; " +
                     "actualCallOutput=${call.outputAudioDevice?.deviceName}; " +
-                    "actualCallInput=${call.inputAudioDevice?.deviceName}"
+                    "actualCallInput=${call.inputAudioDevice?.deviceName}; " +
+                    "androidRoute={${describeAndroidAudioRouting()}}"
             )
         }.onFailure { Log.e(TAG, "Could not apply $source; available=${describeAudioDevices(sipCore)}", it) }
     }
@@ -459,6 +463,26 @@ class SipEngine(
                 "defaultInput=${sipCore.defaultInputAudioDevice?.deviceName}; " +
                 "devices=${describeAudioDevices(sipCore)}; activeRecordings=[$active]"
         )
+    }
+
+    private fun describeAndroidAudioRouting(): String {
+        val outputs = runCatching {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).joinToString {
+                "${it.productName}:type=${it.type}:id=${it.id}"
+            }
+        }.getOrDefault("unavailable")
+        val communication = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                val active = audioManager.communicationDevice
+                val available = audioManager.availableCommunicationDevices.joinToString {
+                    "${it.productName}:type=${it.type}:id=${it.id}"
+                }
+                "active=${active?.productName}/type=${active?.type}/id=${active?.id}; available=[$available]"
+            }.getOrDefault("communicationDevices=unavailable")
+        } else {
+            "communicationDeviceApi=unsupported"
+        }
+        return "mode=${audioManager.mode}; outputs=[$outputs]; $communication"
     }
 
     private fun describeAudioDevices(sipCore: Core): String =
