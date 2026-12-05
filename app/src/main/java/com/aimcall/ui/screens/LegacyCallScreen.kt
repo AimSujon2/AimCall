@@ -305,47 +305,33 @@ internal fun AimCallScreen(
                             Text("Connecting call…", color = Accent, fontSize = 12.sp)
                         }
                     }
-                    OutlinedTextField(
-                        value = destination,
-                        onValueChange = { destination = it },
-                        label = { Text("Phone number or SIP URI") },
-                        placeholder = { Text("Enter destination") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = aimTextFieldColors()
+                    AimCallDialPad(
+                        number = destination,
+                        onNumberChange = { destination = it },
+                        enabled = connected && !activeCall,
+                        onCall = { onCall(destination.trim()) }
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(
-                            onClick = { onCall(destination.trim()) },
-                            enabled = connected && destination.isNotBlank() && !activeCall,
-                            modifier = Modifier.weight(1f).height(50.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Background)
-                        ) {
-                            Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(7.dp))
-                            Text("Call", fontWeight = FontWeight.Bold)
-                        }
-                        if (callStatus == Call.State.IncomingReceived.name) {
+                    if (callStatus == Call.State.IncomingReceived.name || activeCall) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+                            if (callStatus == Call.State.IncomingReceived.name) {
+                                Button(
+                                    onClick = onAnswer,
+                                    modifier = Modifier.weight(1f).height(50.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16865F))
+                                ) { Text("Answer", fontWeight = FontWeight.Bold) }
+                            }
                             Button(
-                                onClick = onAnswer,
+                                onClick = onHangUp,
+                                enabled = activeCall,
                                 modifier = Modifier.weight(1f).height(50.dp),
                                 shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16865F))
-                            ) { Text("Answer", fontWeight = FontWeight.Bold) }
-                        }
-                        Button(
-                            onClick = onHangUp,
-                            enabled = activeCall,
-                            modifier = Modifier.weight(1f).height(50.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF512433), contentColor = Color(0xFFFFA2B0))
-                        ) {
-                            Icon(Icons.Default.CallEnd, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("End", fontWeight = FontWeight.Bold)
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF512433), contentColor = Color(0xFFFFA2B0))
+                            ) {
+                                Icon(Icons.Default.CallEnd, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("End", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                     if (callStatus == Call.State.StreamsRunning.name) {
@@ -765,6 +751,133 @@ private fun DtmfKeypad(onDigit: (Char) -> Unit) {
                         Text(key, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun AimCallDialPad(
+    number: String,
+    onNumberChange: (String) -> Unit,
+    enabled: Boolean,
+    onCall: () -> Unit
+) {
+    val rows = listOf(
+        listOf("1" to "", "2" to "ABC", "3" to "DEF"),
+        listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
+        listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
+        listOf("*" to "", "0" to "+", "#" to "")
+    )
+    val bg = Color(0xFFEAF3F1)
+    val ink = Color(0xFF17212B)
+    val muted = Color(0xFF71808D)
+    val teal = Color(0xFF109880)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(Color(0xFFE2F2EF), Color(0xFFF0F5F8), Color(0xFFEFF2F7))
+                ),
+                RoundedCornerShape(24.dp)
+            )
+            .padding(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text("DIAL A NUMBER", color = muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                Text("AimCall", color = ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                Text("SMART SIP DIALER", color = muted, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
+            }
+            Surface(shape = RoundedCornerShape(50), color = Color.White, shadowElevation = 2.dp) {
+                Text(
+                    if (enabled) "ONLINE" else "CALL STATUS",
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    color = teal, fontSize = 10.sp, fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = Color.White,
+            shadowElevation = 4.dp
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 17.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        number.ifBlank { "Who do you want to call?" },
+                        color = if (number.isBlank()) muted else ink,
+                        fontSize = if (number.isBlank()) 18.sp else 24.sp,
+                        fontWeight = if (number.isBlank()) FontWeight.Medium else FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text("Enter a number or SIP address", color = muted, fontSize = 11.sp)
+                }
+                if (number.isNotEmpty()) {
+                    androidx.compose.material3.IconButton(onClick = { onNumberChange(number.dropLast(1)) }) {
+                        Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Delete", tint = muted)
+                    }
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            rows.forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    row.forEach { (digit, letters) ->
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(54.dp)
+                                .clickable(enabled = enabled) { onNumberChange(number + digit) },
+                            shape = RoundedCornerShape(17.dp),
+                            color = Color.White,
+                            shadowElevation = 2.dp
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(digit, color = ink, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp)
+                                if (letters.isNotEmpty()) {
+                                    Text(letters, color = muted, fontSize = 8.sp, letterSpacing = 1.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Surface(
+            modifier = Modifier
+                .size(62.dp)
+                .clickable(enabled = enabled && number.isNotBlank(), onClick = onCall),
+            shape = CircleShape,
+            color = if (enabled && number.isNotBlank()) teal else Color(0xFF9BB8B1),
+            shadowElevation = 6.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Call, contentDescription = "Call", tint = Color.White, modifier = Modifier.size(27.dp))
             }
         }
     }
