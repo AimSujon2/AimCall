@@ -361,20 +361,67 @@ fun AimCallScreenModern(
                         }
                     }
                 }
-                "contacts" -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)) {
-                    Text("Contacts", color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                    Text("People saved on this phone", color = p.secondary, fontSize = 12.sp)
-                    FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = !favoritesOnly }, label = { Text(if (favoritesOnly) "Favorites" else "Show favorites") }, leadingIcon = { Icon(Icons.Default.Star, null) })
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search name or number") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, colors = dialFieldColors(p))
+                "contacts" -> {
                     val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
-                    if (!allowed) {
-                        Text("Contacts permission lets AimCall read names and phone numbers from this device to show caller names and let you dial saved contacts. Your contacts are not uploaded.", color = p.secondary, modifier = Modifier.padding(12.dp))
-                        Button(onClick = { showContactsRationale = true }) { Text("Allow contacts") }
-                    } else {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            items(contacts.filter { (it.name.contains(search, true) || it.number.contains(search)) && (!favoritesOnly || favoriteNumbers.contains(normalizeDial(it.number))) }, key = { it.number }) { person ->
-                                ContactRow(person, p, isFavorite = favoriteNumbers.contains(normalizeDial(person.number)), onToggleFavorite = { val key = normalizeDial(person.number); favoriteNumbers = if (favoriteNumbers.contains(key)) favoriteNumbers - key else favoriteNumbers + key; context.getSharedPreferences("aimcall_favorites", Context.MODE_PRIVATE).edit().putStringSet("numbers", favoriteNumbers).apply() }, onPick = { number = person.number; tab = "dial" }, onCall = { if (connected && !active) onCall(toE164Bangladesh(person.number)) else { number = person.number; tab = "dial" } })
+                    val filteredContacts = contacts.filter { (it.name.contains(search, true) || it.number.contains(search, true)) && (!favoritesOnly || favoriteNumbers.contains(normalizeDial(it.number))) }
+                        .sortedBy { it.name.lowercase(Locale.ROOT) }
+                    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Contacts", color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                                Text(if (allowed) "${filteredContacts.size} contacts on this device" else "Your phone contacts", color = p.secondary, fontSize = 12.sp)
+                            }
+                            Surface(shape = CircleShape, color = p.accentSoft) {
+                                Icon(Icons.Default.Contacts, null, tint = p.accent, modifier = Modifier.padding(11.dp).size(22.dp))
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = search, onValueChange = { search = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("Search contacts") },
+                            leadingIcon = { Icon(Icons.Default.Search, null) },
+                            singleLine = true, shape = RoundedCornerShape(24.dp), colors = dialFieldColors(p)
+                        )
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FilterChip(selected = !favoritesOnly, onClick = { favoritesOnly = false }, label = { Text("All") })
+                            Spacer(Modifier.width(7.dp))
+                            FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = true }, label = { Text("Favorites") }, leadingIcon = { Icon(Icons.Default.Star, null) })
+                        }
+                        if (!allowed) {
+                            Surface(shape = RoundedCornerShape(22.dp), color = p.surface, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                    Icon(Icons.Default.Contacts, null, tint = p.accent, modifier = Modifier.size(30.dp))
+                                    Text("Allow contacts access", color = p.text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                    Text("AimCall reads names and phone numbers locally to show caller names and let you dial saved contacts. Your contacts are not uploaded.", color = p.secondary, fontSize = 12.sp)
+                                    Button(onClick = { showContactsRationale = true }, colors = ButtonDefaults.buttonColors(containerColor = p.accent)) { Text("Allow contacts") }
+                                }
+                            }
+                        } else {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                if (filteredContacts.isEmpty()) {
+                                    item {
+                                        Text(if (search.isBlank()) "No contacts found." else "No matching contacts.", color = p.secondary, modifier = Modifier.padding(16.dp))
+                                    }
+                                }
+                                filteredContacts.groupBy { it.name.firstOrNull()?.uppercaseChar()?.toString() ?: "#" }.toSortedMap().forEach { (letter, group) ->
+                                    item(key = "contact_header_$letter") {
+                                        Text(letter, color = p.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 5.dp, top = 9.dp, bottom = 2.dp))
+                                    }
+                                    items(group, key = { it.number }) { person ->
+                                        ContactRow(
+                                            person, p,
+                                            isFavorite = favoriteNumbers.contains(normalizeDial(person.number)),
+                                            onToggleFavorite = {
+                                                val key = normalizeDial(person.number)
+                                                favoriteNumbers = if (favoriteNumbers.contains(key)) favoriteNumbers - key else favoriteNumbers + key
+                                                context.getSharedPreferences("aimcall_favorites", Context.MODE_PRIVATE).edit().putStringSet("numbers", favoriteNumbers).apply()
+                                            },
+                                            onPick = { number = person.number; tab = "dial" },
+                                            onCall = { if (connected && !active) onCall(toE164Bangladesh(person.number)) else { number = person.number; tab = "dial" } }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -609,51 +656,70 @@ private fun InCallPanel(
     onNoteChange: (String) -> Unit, onSelectAudioEndpoint: (String) -> Unit
 ) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 18.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .background(if (p === LightDial) Brush.verticalGradient(listOf(Color(0xFFE2F4EA), Color(0xFFECE8F6))) else Brush.verticalGradient(listOf(p.bg, p.surface)))
+            .padding(horizontal = 20.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Box(Modifier.size(86.dp).clip(CircleShape).background(p.accentSoft), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Person, null, tint = p.accent, modifier = Modifier.size(42.dp))
+        Box(Modifier.size(88.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.78f)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Person, null, tint = p.accent, modifier = Modifier.size(46.dp))
         }
-        Text(if (incoming) stringResource(R.string.incoming_call) else if (isHeld) stringResource(R.string.on_hold) else if (inCall) stringResource(R.string.call_connected) else stringResource(R.string.calling),
-            color = p.text, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Text(if (inCall) showDuration(elapsed, banglaDigits) else stringResource(R.string.sip_audio_call), color = p.secondary, fontSize = 14.sp)
+        Text(
+            if (incoming) stringResource(R.string.incoming_call) else if (isHeld) stringResource(R.string.on_hold) else if (inCall) stringResource(R.string.call_connected) else stringResource(R.string.calling),
+            color = p.text, fontSize = 22.sp, fontWeight = FontWeight.Bold
+        )
+        Surface(shape = RoundedCornerShape(20.dp), color = Color.White.copy(alpha = 0.62f)) {
+            Text(
+                if (inCall) showDuration(elapsed, banglaDigits) else stringResource(R.string.sip_audio_call),
+                color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp)
+            )
+        }
         if (incoming) {
-            Button(onClick = onAnswer, colors = ButtonDefaults.buttonColors(containerColor = p.accent)) {
+            Button(onClick = onAnswer, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(20.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E8E5A))) {
                 Icon(Icons.Default.Call, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.answer))
             }
         } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CallControlTile(stringResource(if (isMuted) R.string.unmute else R.string.mute), if (isMuted) Icons.Default.MicOff else Icons.Default.Mic, isMuted, p, onToggleMute, Modifier.weight(1f))
-                CallControlTile(stringResource(R.string.speaker), Icons.Default.VolumeUp, isSpeakerOn, p, onToggleSpeaker, Modifier.weight(1f))
-                CallControlTile(stringResource(if (isHeld) R.string.resume else R.string.hold), Icons.Default.Pause, isHeld, p, onToggleHold, Modifier.weight(1f))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CallControlTile(stringResource(R.string.keypad), Icons.Default.Dialpad, showKeypad, p, onToggleKeypad, Modifier.weight(1f))
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(p.surface).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.VolumeUp, null, tint = p.accent)
-                    Text(stringResource(R.string.audio_route), color = p.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    if (audioEndpoints.isNotEmpty()) {
-                        var expanded by remember { mutableStateOf(false) }
-                        Box {
-                            TextButton(onClick = { expanded = true }) { Text(audioEndpoints.firstOrNull { it.id == currentAudioEndpointId }?.name ?: stringResource(R.string.select), color = p.accent, maxLines = 1) }
-                            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                audioEndpoints.forEach { endpoint ->
-                                    DropdownMenuItem(text = { Text(endpoint.name) }, onClick = { onSelectAudioEndpoint(endpoint.id); expanded = false })
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CallControlTile(stringResource(if (isMuted) R.string.unmute else R.string.mute), if (isMuted) Icons.Default.MicOff else Icons.Default.Mic, isMuted, p, onToggleMute, Modifier.weight(1f))
+                    CallControlTile(stringResource(R.string.keypad), Icons.Default.Dialpad, showKeypad, p, onToggleKeypad, Modifier.weight(1f))
+                    CallControlTile(stringResource(R.string.speaker), Icons.Default.VolumeUp, isSpeakerOn, p, onToggleSpeaker, Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CallControlTile(stringResource(if (isHeld) R.string.resume else R.string.hold), Icons.Default.Pause, isHeld, p, onToggleHold, Modifier.weight(1f))
+                    Column(Modifier.weight(2f).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.72f)).padding(horizontal = 12.dp, vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.Route, null, tint = p.accent, modifier = Modifier.size(21.dp))
+                        Text(stringResource(R.string.audio_route), color = p.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        if (audioEndpoints.isNotEmpty()) {
+                            var expanded by remember { mutableStateOf(false) }
+                            Box {
+                                TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) {
+                                    Text(audioEndpoints.firstOrNull { it.id == currentAudioEndpointId }?.name ?: stringResource(R.string.select), color = p.accent, maxLines = 1, fontSize = 11.sp)
+                                }
+                                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                    audioEndpoints.forEach { endpoint ->
+                                        DropdownMenuItem(text = { Text(endpoint.name) }, onClick = { onSelectAudioEndpoint(endpoint.id); expanded = false })
+                                    }
                                 }
                             }
+                        } else {
+                            Text(if (isSpeakerOn) stringResource(R.string.speaker) else stringResource(R.string.earpiece), color = p.secondary, fontSize = 10.sp)
                         }
                     }
                 }
             }
             if (showKeypad) {
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    listOf("123", "456", "789", "*0#").forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            row.forEach { digit ->
-                                Box(Modifier.size(68.dp).clip(CircleShape).background(p.surface).clickable { onDigit(digit) }, contentAlignment = Alignment.Center) {
-                                    Text(if (banglaDigits) toBanglaDigits(digit.toString()) else digit.toString(), color = p.text, fontSize = 23.sp, fontWeight = FontWeight.Medium)
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = Color.White.copy(alpha = 0.65f)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("123", "456", "789", "*0#").forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                row.forEach { digit ->
+                                    Box(Modifier.weight(1f).height(48.dp).clip(CircleShape).background(p.accentSoft).clickable { onDigit(digit) }, contentAlignment = Alignment.Center) {
+                                        Text(if (banglaDigits) toBanglaDigits(digit.toString()) else digit.toString(), color = p.text, fontSize = 21.sp, fontWeight = FontWeight.Medium)
+                                    }
                                 }
                             }
                         }
@@ -662,7 +728,7 @@ private fun InCallPanel(
             }
             Surface(
                 Modifier.fillMaxWidth().clickable(enabled = inCall || isRecording, onClick = onToggleRecording),
-                shape = RoundedCornerShape(18.dp), color = if (isRecording) p.accentSoft else p.surface
+                shape = RoundedCornerShape(18.dp), color = Color.White.copy(alpha = 0.68f)
             ) {
                 Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -681,7 +747,7 @@ private fun InCallPanel(
                     if (!inCall && !isRecording) Text("Recording becomes available after the call connects.", color = p.secondary, fontSize = 10.sp)
                 }
             }
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = p.surface) {
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = Color.White.copy(alpha = 0.68f)) {
                 Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Notes, null, tint = p.accent)
@@ -694,10 +760,10 @@ private fun InCallPanel(
                 }
             }
         }
-        Button(onClick = onHangUp, modifier = Modifier.fillMaxWidth().height(68.dp),
-            shape = RoundedCornerShape(30.dp), colors = ButtonDefaults.buttonColors(containerColor = p.danger, contentColor = Color.White)) {
-            Icon(Icons.Default.CallEnd, null, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(9.dp)); Text(stringResource(R.string.end_call).uppercase(), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Button(onClick = onHangUp, modifier = Modifier.fillMaxWidth().height(58.dp),
+            shape = RoundedCornerShape(30.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD93025), contentColor = Color.White)) {
+            Icon(Icons.Default.CallEnd, null, modifier = Modifier.size(23.dp))
+            Spacer(Modifier.width(9.dp)); Text(stringResource(R.string.end_call).uppercase(), fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
