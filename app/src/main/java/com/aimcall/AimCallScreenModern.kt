@@ -98,6 +98,7 @@ fun AimCallScreenModern(
     var elapsed by remember { mutableIntStateOf(0) }
     var callNote by rememberSaveable { mutableStateOf(currentCallNote) }
     LaunchedEffect(currentCallNote) { callNote = currentCallNote }
+    LaunchedEffect(registrationStatus) { savedAccounts = SecureSipAccountStore(context).loadAll() }
     var showCallKeypad by rememberSaveable { mutableStateOf(false) }
     val p = if (lightTheme) LightDial else DarkDial
     val connected = registrationStatus == RegistrationState.Ok.name
@@ -393,7 +394,6 @@ fun AimCallScreenModern(
                                 }
                                 Button(onClick = { port.toIntOrNull()?.let { onRegister(username.trim(), password, server.trim(), it, tlsEnabled, srtpEnabled, stunEnabled, iceEnabled, stunServer.trim()) } }, enabled = !connected && username.isNotBlank() && password.isNotBlank() && server.isNotBlank() && (port.toIntOrNull()?.let { it in 1..65535 } == true), modifier = Modifier.fillMaxWidth()) { Text("Connect / Save account") }
                             }
-                            savedAccounts = remember(registrationStatus) { SecureSipAccountStore(context).loadAll() }
                             if (savedAccounts.isNotEmpty()) {
                                 Text("SAVED SIP ACCOUNTS", color = p.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 savedAccounts.forEach { saved ->
