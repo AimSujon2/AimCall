@@ -80,6 +80,8 @@ fun AimCallScreenModern(
     var number by rememberSaveable { mutableStateOf("") }
     var search by rememberSaveable { mutableStateOf("") }
     var contacts by remember { mutableStateOf<List<DialContact>>(emptyList()) }
+    var favoriteNumbers by remember { mutableStateOf(context.getSharedPreferences("aimcall_favorites", Context.MODE_PRIVATE).getStringSet("numbers", emptySet())?.toSet() ?: emptySet()) }
+    var showContactsRationale by remember { mutableStateOf(false) }
     var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var server by rememberSaveable { mutableStateOf("") }
@@ -243,7 +245,7 @@ fun AimCallScreenModern(
                                                     Text(person.name, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1)
                                                     Text(person.number, color = p.secondary, fontSize = 10.sp, maxLines = 1)
                                                 }
-                                                IconButton(onClick = { if (connected && !active) onCall(person.number) else number = person.number }, modifier = Modifier.size(36.dp)) {
+                                                IconButton(onClick = { if (connected && !active) onCall(toE164Bangladesh(person.number)) else number = person.number }, modifier = Modifier.size(36.dp)) {
                                                     Icon(Icons.Default.Call, "Call ${person.name}", tint = p.accent, modifier = Modifier.size(19.dp))
                                                 }
                                             }
@@ -258,7 +260,7 @@ fun AimCallScreenModern(
                                             color = p.secondary, fontSize = 11.sp, modifier = Modifier.weight(1f)
                                         )
                                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-                                            TextButton(onClick = { permission.launch(Manifest.permission.READ_CONTACTS) }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("Allow", color = p.accent, fontSize = 11.sp) }
+                                            TextButton(onClick = { showContactsRationale = true }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("Allow", color = p.accent, fontSize = 11.sp) }
                                         }
                                     }
                                 }
@@ -289,7 +291,7 @@ fun AimCallScreenModern(
                                 Modifier.size(58.dp).clip(CircleShape)
                                     .background(Brush.linearGradient(listOf(Color(0xFF28B99B), Color(0xFF087C6A))))
                                     .clickable(enabled = if (inCall) true else connected && number.isNotBlank() && !active) {
-                                        if (inCall) onHangUp() else onCall(number.trim())
+                                        if (inCall) onHangUp() else onCall(toE164Bangladesh(number.trim()))
                                     },
                                 contentAlignment = Alignment.Center
                             ) { Icon(if (inCall) Icons.Default.CallEnd else Icons.Default.Call, if (inCall) "End call" else "Call", tint = Color.White, modifier = Modifier.size(26.dp)) }
@@ -300,16 +302,17 @@ fun AimCallScreenModern(
                 "contacts" -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)) {
                     Text("Contacts", color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
                     Text("People saved on this phone", color = p.secondary, fontSize = 12.sp)
+                    FilterChip(selected = favoriteNumbers.isNotEmpty(), onClick = { favoriteNumbers = if (favoriteNumbers.isEmpty()) contacts.map { normalizeDial(it.number) }.toSet() else emptySet() }, label = { Text(if (favoriteNumbers.isEmpty()) "Show favorites" else "All contacts") }, leadingIcon = { Icon(Icons.Default.Star, null) })
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search name or number") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, colors = dialFieldColors(p))
                     val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
                     if (!allowed) {
-                        Text("Allow access to browse and call your phone contacts.", color = p.secondary, modifier = Modifier.padding(12.dp))
-                        Button(onClick = { permission.launch(Manifest.permission.READ_CONTACTS) }) { Text("Allow contacts") }
+                        Text("Contacts permission lets AimCall read names and phone numbers from this device to show caller names and let you dial saved contacts. Your contacts are not uploaded.", color = p.secondary, modifier = Modifier.padding(12.dp))
+                        Button(onClick = { showContactsRationale = true }) { Text("Allow contacts") }
                     } else {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            items(contacts.filter { it.name.contains(search, true) || it.number.contains(search) }, key = { it.number }) { person ->
-                                ContactRow(person, p, onPick = { number = person.number; tab = "dial" }, onCall = { if (connected && !active) onCall(person.number) else { number = person.number; tab = "dial" } })
+                            items(contacts.filter { (it.name.contains(search, true) || it.number.contains(search)) && (favoriteNumbers.isEmpty() || favoriteNumbers.contains(normalizeDial(it.number))) }, key = { it.number }) { person ->
+                                ContactRow(person, p, isFavorite = favoriteNumbers.contains(normalizeDial(person.number)), onToggleFavorite = { val key = normalizeDial(person.number); favoriteNumbers = if (favoriteNumbers.contains(key)) favoriteNumbers - key else favoriteNumbers + key; context.getSharedPreferences("aimcall_favorites", Context.MODE_PRIVATE).edit().putStringSet("numbers", favoriteNumbers).apply() }, onPick = { number = person.number; tab = "dial" }, onCall = { if (connected && !active) onCall(toE164Bangladesh(person.number)) else { number = person.number; tab = "dial" } })
                             }
                         }
                     }
@@ -462,6 +465,7 @@ fun AimCallScreenModern(
         }
     }
 
+    if (showContactsRationale) AlertDialog(onDismissRequest = { showContactsRationale = false }, title = { Text("Allow contacts access?") }, text = { Text("AimCall reads contact names and phone numbers only to match caller IDs and let you dial people saved on this phone. Contacts are processed locally and are not uploaded.") }, confirmButton = { TextButton(onClick = { showContactsRationale = false; permission.launch(Manifest.permission.READ_CONTACTS) }) { Text("Continue") } }, dismissButton = { TextButton(onClick = { showContactsRationale = false }) { Text("Not now") } })
     if (forgetConfirm) AlertDialog(
         onDismissRequest = { forgetConfirm = false }, title = { Text("Forget SIP account?") },
         text = { Text("Remove the saved SIP login from this device?") },
@@ -594,7 +598,7 @@ private fun CallControlTile(
 }
 
 @Composable
-private fun ContactRow(person: DialContact, p: DialPalette, onPick: () -> Unit, onCall: () -> Unit) {
+private fun ContactRow(person: DialContact, p: DialPalette, isFavorite: Boolean, onToggleFavorite: () -> Unit, onPick: () -> Unit, onCall: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(p.surface).clickable { onPick() }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(39.dp).clip(CircleShape).background(p.accentSoft), contentAlignment = Alignment.Center) {
             Text(person.name.take(1).uppercase(), color = p.accent, fontWeight = FontWeight.Bold)
@@ -604,6 +608,7 @@ private fun ContactRow(person: DialContact, p: DialPalette, onPick: () -> Unit, 
             Text(person.name, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             Text(person.number, color = p.secondary, fontSize = 11.sp)
         }
+        IconButton(onClick = onToggleFavorite) { Icon(Icons.Default.Star, "Toggle favorite", tint = if (isFavorite) p.accent else p.secondary) }
         IconButton(onClick = onCall) { Icon(Icons.Default.Call, "Call ${person.name}", tint = p.accent) }
     }
 }
@@ -645,7 +650,16 @@ private fun loadDialContacts(context: Context): List<DialContact> {
     }
     return values.values.toList()
 }
-private fun normalizeDial(value: String) = value.filter(Char::isDigit)
+private fun normalizeDial(value: String) = value.filter(Char::isDigit).let { digits -> if (digits.startsWith("880")) "0" + digits.drop(3) else digits }
+private fun toE164Bangladesh(value: String): String {
+    val digits = value.filter(Char::isDigit)
+    return when {
+        digits.startsWith("880") && digits.length >= 12 -> "+$digits"
+        digits.startsWith("0") && digits.length == 11 -> "+88$digits"
+        digits.startsWith("1") && digits.length == 10 -> "+880$digits"
+        else -> value.trim()
+    }
+}
 private fun showDuration(total: Int): String {
     val hours = total / 3600
     val minutes = (total % 3600) / 60
