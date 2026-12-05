@@ -1,4 +1,7 @@
-package com.aimcall
+package com.aimcall.ui.screens
+
+import com.aimcall.CallHistoryEntry
+import com.aimcall.ui.theme.*
 
 import android.os.Bundle
 import android.content.ComponentName
