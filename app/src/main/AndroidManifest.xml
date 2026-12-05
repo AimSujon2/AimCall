@@ -41,14 +41,6 @@
         </provider>
 
         <service
-            android:name=".AimCallFirebaseMessagingService"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="com.google.firebase.MESSAGING_EVENT" />
-            </intent-filter>
-        </service>
-
-        <service
             android:name=".SipService"
             android:enabled="true"
             android:exported="false"
