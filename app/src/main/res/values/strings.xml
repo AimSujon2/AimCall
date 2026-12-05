@@ -1,4 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AimCall</string>
+    <string name="settings">Settings</string>
+    <string name="language">Language</string>
+    <string name="language_english">English</string>
+    <string name="language_bangla">বাংলা</string>
+    <string name="bangla_digits">Show Bangla digits</string>
+    <string name="ringtone">Incoming call ringtone</string>
+    <string name="choose_ringtone">Choose ringtone</string>
+    <string name="default_ringtone">System default</string>
+    <string name="diagnostics">Diagnostics</string>
+    <string name="send_diagnostics">Share diagnostic logs</string>
+    <string name="diagnostics_description">Exports only AimCall audio, SIP and Telecom audio logs. Credentials are filtered before sharing.</string>
+    <string name="diagnostics_empty">No matching diagnostic logs were found.</string>
+    <string name="diagnostics_subject">AimCall diagnostic logs</string>
+    <string name="appearance">Appearance</string>
+    <string name="light">Light</string>
+    <string name="dark">Dark</string>
+    <string name="mute">Mute</string>
+    <string name="unmute">Unmute</string>
+    <string name="speaker">Speaker</string>
+    <string name="earpiece">Earpiece</string>
+    <string name="hold">Hold</string>
+    <string name="resume">Resume</string>
+    <string name="keypad">Keypad</string>
+    <string name="end_call">End call</string>
+    <string name="connected">Connected</string>
+    <string name="incoming_call">Incoming call</string>
+    <string name="calling">Calling…</string>
+    <string name="call_controls">Call controls</string>
+    <string name="font_note">Bangla text uses the device's Noto Sans Bengali fallback for clear rendering.</string>
 </resources>
