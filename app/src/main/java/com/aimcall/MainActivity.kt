@@ -102,10 +102,10 @@ class MainActivity : ComponentActivity() {
                     Regex("(?i)(password|passwd|authorization|proxy-authorization|auth[_ -]?info|access[_ -]?token|refresh[_ -]?token)\\s*[:=]\\s*[^\\s,;]+"),
                     Regex("(?i)(sip:[^\\s:@]+:)[^\\s@]+@")
                 )
-                val safe = secretPatterns.fold(raw) { text, regex -> regex.replace(text) { match -> match.value.substringBefore(Regex("[:=]")) + "=<redacted>" } }
+                val safe = secretPatterns.fold(raw) { text, regex -> regex.replace(text) { "<redacted>" } }
                 val directory = File(cacheDir, "diagnostics").apply { mkdirs() }
                 val file = File(directory, "AimCall_Diagnostics_${System.currentTimeMillis()}.log")
-                file.writeText("AimCall diagnostic export (passwords and authorization values filtered)\\n\\n$safe")
+                file.writeText("AimCall diagnostic export (passwords and authorization values filtered)\n\n$safe")
                 runOnUiThread {
                     val uri = FileProvider.getUriForFile(this, packageName + ".fileprovider", file)
                     val intent = Intent(Intent.ACTION_SEND).apply {
