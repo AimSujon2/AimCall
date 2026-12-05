@@ -220,7 +220,7 @@ internal fun DialerPad(
             }
         }
 
-        Text("RECENT NUMBERS", color = dialerTextVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Text("RECENT NUMBERS", color = dialerMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(7.dp)
