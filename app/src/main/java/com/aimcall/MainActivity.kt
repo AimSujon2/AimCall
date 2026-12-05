@@ -5,6 +5,11 @@ import android.content.ComponentName
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.Configuration
+import android.net.Uri
+import androidx.core.content.FileProvider
+import java.io.File
+import java.util.Locale
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
@@ -78,6 +83,44 @@ private val Danger = Color(0xFFFF647C)
 private val Warning = Color(0xFFFFC66D)
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        val language = newBase.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).getString("language", "en") ?: "en"
+        val configuration = Configuration(newBase.resources.configuration)
+        configuration.setLocale(Locale.forLanguageTag(language))
+        super.attachBaseContext(newBase.createConfigurationContext(configuration))
+    }
+
+    private fun shareDiagnosticLogs() {
+        Thread {
+            try {
+                val command = arrayOf(
+                    "logcat", "-d", "-v", "threadtime", "-s",
+                    "AimCall-Audio:I", "AimCall-SIP:I", "AimCall-TelecomAudio:I", "*:S"
+                )
+                val raw = ProcessBuilder(*command).redirectErrorStream(true).start().inputStream.bufferedReader().use { it.readText() }
+                val secretPatterns = listOf(
+                    Regex("(?i)(password|passwd|authorization|proxy-authorization|auth[_ -]?info|access[_ -]?token|refresh[_ -]?token)\\s*[:=]\\s*[^\\s,;]+"),
+                    Regex("(?i)(sip:[^\\s:@]+:)[^\\s@]+@")
+                )
+                val safe = secretPatterns.fold(raw) { text, regex -> regex.replace(text) { match -> match.value.substringBefore(Regex("[:=]")) + "=<redacted>" } }
+                val directory = File(cacheDir, "diagnostics").apply { mkdirs() }
+                val file = File(directory, "AimCall_Diagnostics_${System.currentTimeMillis()}.log")
+                file.writeText("AimCall diagnostic export (passwords and authorization values filtered)\\n\\n$safe")
+                runOnUiThread {
+                    val uri = FileProvider.getUriForFile(this, packageName + ".fileprovider", file)
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, getString(R.string.diagnostics_subject))
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(intent, getString(R.string.send_diagnostics)))
+                }
+            } catch (error: Exception) {
+                runOnUiThread { callMessage = "Could not export diagnostics: ${error.message ?: "unknown error"}" }
+            }
+        }.start()
+    }
     private var sipService: SipService? = null
     private var serviceBound = false
     private var callStatus by mutableStateOf("IDLE")
@@ -370,6 +413,7 @@ class MainActivity : ComponentActivity() {
                             registrationMessage = error.message ?: "Could not disconnect SIP account"
                         }
                     },
+                    onShareDiagnostics = { shareDiagnosticLogs() },
                     onForgetAccount = {
                         try {
                             checkNotNull(sipService) { "SIP service is starting" }.forgetAccount()
