@@ -85,3 +85,42 @@ Call recording is optional. Always obtain the consent required by applicable law
 - The signed Play release workflow repeats the 16 KB check before publishing its artifact.
 - AGP 8.9.1 is above the Android Gradle Plugin minimum for API 36 and supports the 16 KB bundle packaging path. Still review the Play Console App Bundle Explorer compatibility report and test on a 16 KB emulator/device before production rollout.
 - If Linphone's prebuilt native libraries fail the alignment gate, do not upload that bundle. Upgrade to a Linphone SDK release with 16 KB-compatible native binaries or obtain a vendor rebuild, then repeat the audio regression tests.
+
+
+## Local signed APK and AAB builds
+
+The same upload keystore environment variables used by CI can sign both release formats. Never commit the keystore or passwords.
+
+Linux/macOS example (set the values in your shell or a protected CI secret store):
+
+```bash
+export AIMCALL_UPLOAD_STORE_FILE=/secure/path/aimcall-upload.jks
+export AIMCALL_UPLOAD_STORE_PASSWORD='your-keystore-password'
+export AIMCALL_UPLOAD_KEY_ALIAS='aimcall-upload'
+export AIMCALL_UPLOAD_KEY_PASSWORD='your-key-password'
+
+gradle --no-daemon :app:assembleRelease
+gradle --no-daemon :app:bundleRelease
+```
+
+Outputs:
+- APK: `app/build/outputs/apk/release/app-release.apk`
+- AAB: `app/build/outputs/bundle/release/app-release.aab`
+
+The APK is for direct installation/testing. The AAB is the preferred Google Play upload format. Keep the same upload key for future updates.
+
+## SIP transport security
+
+TLS protects SIP signalling only. SRTP protects RTP media. Both are opt-in in AimCall and require explicit support/configuration from the SIP provider. TLS certificate and hostname verification remain enabled. When SRTP is enabled, AimCall marks SRTP as mandatory so it will not silently fall back to unencrypted media.
+
+## FCM push gateway prerequisites
+
+FCM is disabled by default. To prepare the app:
+1. Create a Firebase project and register the Android app using application ID `com.aimcall`.
+2. Download that project's `google-services.json` and place it in `app/google-services.json`. Do not commit this file to a public repository if it contains project credentials; keep it in a protected build input/secret.
+3. Build with the Google Services plugin enabled. AimCall stores the FCM registration token locally; no token is uploaded by this scaffold.
+4. Ask the SIP provider whether it supports Android push for third-party SIP clients and which push gateway protocol it requires. Obtain the exact FCM payload schema, token registration endpoint, call-id/call-correlation rules, expiry/TTL, and required SIP re-registration procedure.
+5. The provider or your own authenticated backend must securely associate the app's FCM token with the SIP account/device and send high-priority data messages for incoming calls. Never put SIP passwords in FCM payloads.
+6. Implement and test the provider-specific token registration, token rotation, push-to-SIP wake-up and call correlation before enabling the switch for users.
+
+**Current limitation:** this commit adds the Firebase Messaging receiver and a disabled-by-default settings switch only. It intentionally does not claim that incoming calls will ring after process death. Provider gateway compatibility, Firebase project configuration, token upload, payload parsing and background SIP wake-up are still required.

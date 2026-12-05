@@ -12,6 +12,7 @@ import org.linphone.core.CoreListenerStub
 import org.linphone.core.Call
 import org.linphone.core.Factory
 import org.linphone.core.RegistrationState
+import org.linphone.core.MediaEncryption
 import org.linphone.core.TransportType
 import java.io.File
 
@@ -34,6 +35,7 @@ class SipEngine(
     private var registeredDomain: String? = null
     private var recordingFile: File? = null
     private var recordingActive = false
+    private var srtpEnabled = false
 
     private val listener = object : CoreListenerStub() {
         override fun onAudioDevicesListUpdated(core: Core) {
@@ -98,7 +100,7 @@ class SipEngine(
         }
     }
 
-    fun register(username: String, password: String, domain: String, port: Int = 5060) {
+    fun register(username: String, password: String, domain: String, port: Int = 5060, tlsEnabled: Boolean = false, srtpEnabled: Boolean = false) {
         require(username.isNotBlank()) { "SIP username is required" }
         require(password.isNotBlank()) { "SIP password is required" }
         require(domain.isNotBlank()) { "SIP server is required" }
@@ -106,6 +108,7 @@ class SipEngine(
 
         unregister()
         registeredDomain = domain
+        this.srtpEnabled = srtpEnabled
         val sipCore = factory.createCore(null, null, appContext)
         core = sipCore
         sipCore.addListener(listener)
@@ -122,13 +125,23 @@ class SipEngine(
 
         val identity = factory.createAddress("sip:$username@$domain")
             ?: error("Could not create SIP identity")
-        val server = factory.createAddress("sip:$domain:$port;transport=udp")
+        val transport = if (tlsEnabled) TransportType.Tls else TransportType.Udp
+        val transportName = if (tlsEnabled) "tls" else "udp"
+        val server = factory.createAddress("sip:$domain:$port;transport=$transportName")
             ?: error("Could not create SIP server address")
 
         val params = sipCore.createAccountParams()
         check(params.setIdentityAddress(identity) == 0) { "Invalid SIP identity" }
         check(params.setServerAddress(server) == 0) { "Invalid SIP server address" }
-        params.setTransport(TransportType.Udp)
+        params.setTransport(transport)
+        // Verify TLS certificates and hostnames; never silently accept invalid certificates.
+        if (tlsEnabled) {
+            sipCore.verifyServerCertificates(true)
+            sipCore.verifyServerCn(true)
+        }
+        // SRTP is opt-in and must also be supported by the SIP provider.
+        sipCore.setMediaEncryption(if (srtpEnabled) MediaEncryption.SRTP else MediaEncryption.None)
+        sipCore.setMediaEncryptionMandatory(srtpEnabled)
         val natPolicy = sipCore.createNatPolicy()
         natPolicy.setStunServer("stun.zoiper.com:3478")
         natPolicy.setStunEnabled(true)
@@ -177,6 +190,7 @@ class SipEngine(
             ?: error("Could not create call audio parameters")
         callParams.setAudioEnabled(true)
         callParams.setMicEnabled(true)
+        callParams.setMediaEncryption(if (srtpEnabled) MediaEncryption.SRTP else MediaEncryption.None)
         recordingFile = createRecordingFile()
         callParams.setRecordFile(recordingFile?.absolutePath)
         // Setting an output file does not start recording. Recording remains opt-in.
@@ -206,6 +220,7 @@ class SipEngine(
         val callParams = sipCore.createCallParams(call) ?: error("Could not prepare incoming call parameters")
         callParams.setAudioEnabled(true)
         callParams.setMicEnabled(true)
+        callParams.setMediaEncryption(if (srtpEnabled) MediaEncryption.SRTP else MediaEncryption.None)
         recordingFile = createRecordingFile()
         callParams.setRecordFile(recordingFile?.absolutePath)
         check(call.acceptWithParams(callParams) == 0) { "Could not answer the call" }

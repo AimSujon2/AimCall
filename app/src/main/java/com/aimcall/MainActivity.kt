@@ -338,11 +338,11 @@ class MainActivity : ComponentActivity() {
                             callMessage = error.message ?: "Could not send keypad tone"
                         }
                     },
-                    onRegister = { username, password, domain, port ->
+                    onRegister = { username, password, domain, port, tlsEnabled, srtpEnabled ->
                         registrationStatus = "REGISTERING"
                         registrationMessage = "Connecting securely to your SIP provider…"
                         try {
-                            checkNotNull(sipService) { "SIP service is starting" }.register(username.trim(), password, domain.trim(), port)
+                            checkNotNull(sipService) { "SIP service is starting" }.register(username.trim(), password, domain.trim(), port, tlsEnabled, srtpEnabled)
                         } catch (error: Exception) {
                             registrationStatus = "ERROR"
                             registrationMessage = error.message ?: "SIP connection failed"
@@ -383,6 +383,52 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 )
+            }
+        }
+        maybePromptBatteryOptimizationExemption()
+    }
+
+    private fun maybePromptBatteryOptimizationExemption() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M) return
+        val prefs = getSharedPreferences("aimcall_first_run", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("battery_prompt_shown", false)) return
+        prefs.edit().putBoolean("battery_prompt_shown", true).apply()
+        if (getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) return
+
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Allow background call delivery")
+            .setMessage("For more reliable incoming SIP calls, exclude AimCall from battery optimization. Xiaomi, OPPO and Samsung devices may also require Auto-start or Unrestricted battery use to be enabled manually.")
+            .setNegativeButton("Not now", null)
+            .setNeutralButton("OEM autostart") { _, _ -> openOemBackgroundSettings() }
+            .setPositiveButton("Battery exemption") { _, _ ->
+                val request = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = android.net.Uri.parse("package:$packageName")
+                }
+                runCatching { startActivity(request) }.onFailure {
+                    runCatching { startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                }
+            }
+            .show()
+    }
+
+    private fun openOemBackgroundSettings() {
+        val manufacturer = android.os.Build.MANUFACTURER.lowercase(Locale.ROOT)
+        val intent = when {
+            manufacturer.contains("xiaomi") || manufacturer.contains("redmi") || manufacturer.contains("poco") ->
+                Intent("miui.intent.action.OP_AUTO_START").setPackage("com.miui.securitycenter")
+            manufacturer.contains("oppo") || manufacturer.contains("realme") ->
+                Intent().setComponent(ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"))
+            manufacturer.contains("samsung") ->
+                Intent("android.settings.APP_BATTERY_SETTINGS").putExtra("android.provider.extra.APP_PACKAGE", packageName)
+            else -> Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = android.net.Uri.parse("package:$packageName")
+            }
+        }
+        runCatching { startActivity(intent) }.onFailure {
+            runCatching {
+                startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = android.net.Uri.parse("package:$packageName")
+                })
             }
         }
     }

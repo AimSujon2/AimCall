@@ -4,6 +4,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
+
 val uploadStoreFile = System.getenv("AIMCALL_UPLOAD_STORE_FILE")
 val uploadStorePassword = System.getenv("AIMCALL_UPLOAD_STORE_PASSWORD")
 val uploadKeyAlias = System.getenv("AIMCALL_UPLOAD_KEY_ALIAS")
@@ -24,9 +29,9 @@ android {
         versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // AimCall currently targets 64-bit Android devices. Exclude the bundled 32-bit ZXing binary, which is not 16 KB ELF-page aligned.
+        // Ship both 64-bit and 32-bit ARM variants; CI checks 16 KB ELF alignment for arm64.
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
 
@@ -83,5 +88,7 @@ dependencies {
     implementation("androidx.core:core-telecom:1.0.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.linphone:linphone-sdk-android:5.5.42")
+    implementation(platform("com.google.firebase:firebase-bom:33.10.0"))
+    implementation("com.google.firebase:firebase-messaging")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

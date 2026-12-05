@@ -187,7 +187,7 @@ class SipService : Service() {
             lastRegistrationMessage = "Restoring saved SIP account…"
             try {
                 SipPhoneAccountManager.register(applicationContext)
-                sipEngine.register(account.username, account.password, account.domain, account.port)
+                sipEngine.register(account.username, account.password, account.domain, account.port, account.tlsEnabled, account.srtpEnabled)
             } catch (error: Exception) {
                 reportRegistrationStartFailure(error, "Could not restore saved SIP account")
             }
@@ -253,7 +253,7 @@ class SipService : Service() {
         historyCallback?.invoke(callHistoryStore.getAll())
     }
 
-    fun register(username: String, password: String, domain: String, port: Int) {
+    fun register(username: String, password: String, domain: String, port: Int, tlsEnabled: Boolean = false, srtpEnabled: Boolean = false) {
         // SipEngine.register() replaces the existing Linphone Core. Never allow
         // that operation to tear down an established or pending call.
         requireNoActiveCallForAccountChange()
@@ -263,14 +263,14 @@ class SipService : Service() {
             "SIP username, password and server are required"
         }
         require(port in 1..65535) { "SIP port must be between 1 and 65535" }
-        sipAccountStore.save(SipAccount(username, password, domain, port))
+        sipAccountStore.save(SipAccount(username, password, domain, port, tlsEnabled, srtpEnabled))
         lastRegistrationState = RegistrationState.Progress
         lastRegistrationMessage = "Connecting securely to your SIP provider…"
         registrationCallback?.invoke(RegistrationState.Progress, lastRegistrationMessage)
         try {
             ensureMicrophoneReadyForeground()
             SipPhoneAccountManager.register(applicationContext)
-            sipEngine.register(username, password, domain, port)
+            sipEngine.register(username, password, domain, port, tlsEnabled, srtpEnabled)
         } catch (error: Exception) {
             reportRegistrationStartFailure(error, "Could not start SIP registration")
         }
@@ -293,7 +293,7 @@ class SipService : Service() {
         registrationCallback?.invoke(RegistrationState.Progress, lastRegistrationMessage)
         try {
             ensureMicrophoneReadyForeground()
-            sipEngine.register(saved.username, saved.password, saved.domain, saved.port)
+            sipEngine.register(saved.username, saved.password, saved.domain, saved.port, saved.tlsEnabled, saved.srtpEnabled)
         } catch (error: Exception) {
             reportRegistrationStartFailure(error, "Could not reconnect SIP account")
         }
@@ -317,7 +317,7 @@ class SipService : Service() {
                     ?: error("No saved SIP account. Open AimCall and connect your SIP account first.")
                 SipPhoneAccountManager.register(applicationContext)
                 lastRegistrationState = null
-                sipEngine.register(saved.username, saved.password, saved.domain, saved.port)
+                sipEngine.register(saved.username, saved.password, saved.domain, saved.port, saved.tlsEnabled, saved.srtpEnabled)
             }
             check(startCallForeground()) { "Android blocked the call service. Open AimCall once and allow microphone/call permissions." }
             when (lastRegistrationState) {
@@ -540,7 +540,7 @@ class SipService : Service() {
                         registrationCallback?.invoke(RegistrationState.Progress, lastRegistrationMessage)
                         runCatching {
                             cancelRegistrationRetry(resetAttempts = true)
-                            sipEngine.register(saved.username, saved.password, saved.domain, saved.port)
+                            sipEngine.register(saved.username, saved.password, saved.domain, saved.port, saved.tlsEnabled, saved.srtpEnabled)
                         }.onFailure { error ->
                             lastRegistrationMessage = error.message ?: "SIP reconnection failed"
                             registrationCallback?.invoke(RegistrationState.Failed, lastRegistrationMessage)
@@ -582,7 +582,7 @@ class SipService : Service() {
             lastRegistrationMessage = "Registration lost. Retrying automatically…"
             registrationCallback?.invoke(lastRegistrationState ?: RegistrationState.Failed, lastRegistrationMessage)
             runCatching {
-                sipEngine.register(saved.username, saved.password, saved.domain, saved.port)
+                sipEngine.register(saved.username, saved.password, saved.domain, saved.port, saved.tlsEnabled, saved.srtpEnabled)
             }.onFailure { error ->
                 lastRegistrationMessage = error.message ?: lastError
                 registrationCallback?.invoke(RegistrationState.Failed, lastRegistrationMessage)

@@ -15,7 +15,9 @@ data class SipAccount(
     val username: String,
     val password: String,
     val domain: String,
-    val port: Int
+    val port: Int,
+    val tlsEnabled: Boolean = false,
+    val srtpEnabled: Boolean = false
 )
 
 /**
@@ -33,6 +35,8 @@ class SecureSipAccountStore(context: Context) {
             .put("password", account.password)
             .put("domain", account.domain)
             .put("port", account.port)
+            .put("tlsEnabled", account.tlsEnabled)
+            .put("srtpEnabled", account.srtpEnabled)
             .toString()
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
@@ -57,7 +61,9 @@ class SecureSipAccountStore(context: Context) {
                 username = json.getString("username"),
                 password = json.getString("password"),
                 domain = json.getString("domain"),
-                port = json.getInt("port")
+                port = json.getInt("port"),
+                tlsEnabled = json.optBoolean("tlsEnabled", false),
+                srtpEnabled = json.optBoolean("srtpEnabled", false)
             )
             if (account.username.isBlank() || account.password.isBlank() ||
                 account.domain.isBlank() || account.port !in 1..65535
