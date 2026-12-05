@@ -657,7 +657,7 @@ private fun InCallPanel(
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .background(if (p === LightDial) Brush.verticalGradient(listOf(Color(0xFFE2F4EA), Color(0xFFECE8F6))) else Brush.verticalGradient(listOf(p.bg, p.surface)))
+            .background(if (p === LightDial) Brush.verticalGradient(listOf(Color(0xFFE2F4EA), Color(0xFFECE8F6))) else Brush.verticalGradient(listOf(p.background, p.surface)))
             .padding(horizontal = 20.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -691,7 +691,7 @@ private fun InCallPanel(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CallControlTile(stringResource(if (isHeld) R.string.resume else R.string.hold), Icons.Default.Pause, isHeld, p, onToggleHold, Modifier.weight(1f))
                     Column(Modifier.weight(2f).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.72f)).padding(horizontal = 12.dp, vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.Route, null, tint = p.accent, modifier = Modifier.size(21.dp))
+                        Icon(Icons.Default.VolumeUp, null, tint = p.accent, modifier = Modifier.size(21.dp))
                         Text(stringResource(R.string.audio_route), color = p.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         if (audioEndpoints.isNotEmpty()) {
                             var expanded by remember { mutableStateOf(false) }
@@ -706,7 +706,7 @@ private fun InCallPanel(
                                 }
                             }
                         } else {
-                            Text(if (isSpeakerOn) stringResource(R.string.speaker) else stringResource(R.string.earpiece), color = p.secondary, fontSize = 10.sp)
+                            Text(if (isSpeakerOn) stringResource(R.string.speaker) else "Phone", color = p.secondary, fontSize = 10.sp)
                         }
                     }
                 }
