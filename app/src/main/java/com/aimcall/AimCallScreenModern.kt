@@ -686,10 +686,10 @@ private fun InCallPanel(
                 }
             }
         }
-        Button(onClick = onHangUp, modifier = Modifier.fillMaxWidth().height(58.dp),
+        Button(onClick = onHangUp, modifier = Modifier.fillMaxWidth().height(68.dp),
             shape = RoundedCornerShape(30.dp), colors = ButtonDefaults.buttonColors(containerColor = p.danger, contentColor = Color.White)) {
             Icon(Icons.Default.CallEnd, null, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(9.dp)); Text("END CALL", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(9.dp)); Text("END CALL", fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -700,10 +700,10 @@ private fun CallControlTile(
     p: DialPalette, onClick: () -> Unit, modifier: Modifier = Modifier
 ) {
     Column(modifier.clip(RoundedCornerShape(18.dp)).background(if (selected) p.accentSoft else p.surface)
-        .clickable(onClick = onClick).padding(vertical = 17.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, tint = if (selected) p.accent else p.text, modifier = Modifier.size(25.dp))
-        Spacer(Modifier.height(6.dp))
-        Text(label, color = if (selected) p.accent else p.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        .clickable(onClick = onClick).padding(vertical = 23.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, null, tint = if (selected) p.accent else p.text, modifier = Modifier.size(31.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(label, color = if (selected) p.accent else p.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
