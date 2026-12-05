@@ -67,15 +67,9 @@ import org.linphone.core.RegistrationState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.aimcall.ui.screens.AimCallScreen
+import com.aimcall.ui.theme.*
 
-internal val Background = Color(0xFF080F1B)
-internal val SurfaceColor = Color(0xFF111D2D)
-internal val SurfaceRaised = Color(0xFF17263A)
-internal val Accent = Color(0xFF48E0C0)
-internal val TextPrimary = Color(0xFFF4F7FB)
-internal val TextSecondary = Color(0xFF91A2B8)
-internal val Danger = Color(0xFFFF647C)
-internal val Warning = Color(0xFFFFC66D)
 
 class MainActivity : ComponentActivity() {
     private var sipService: SipService? = null
