@@ -385,6 +385,29 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        maybePromptBatteryOptimizationExemption()
+    }
+
+    private fun maybePromptBatteryOptimizationExemption() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M) return
+        val prefs = getSharedPreferences("aimcall_first_run", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("battery_prompt_shown", false)) return
+        prefs.edit().putBoolean("battery_prompt_shown", true).apply()
+        if (getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) return
+
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Allow background call delivery")
+            .setMessage("For more reliable incoming SIP calls, exclude AimCall from battery optimization. Xiaomi, OPPO and Samsung devices may also require Auto-start or Unrestricted battery use to be enabled manually.")
+            .setNegativeButton("Not now", null)
+            .setPositiveButton("Open settings") { _, _ ->
+                val request = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = android.net.Uri.parse("package:$packageName")
+                }
+                runCatching { startActivity(request) }.onFailure {
+                    runCatching { startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                }
+            }
+            .show()
     }
 
     private fun hasMicrophonePermission(): Boolean =
