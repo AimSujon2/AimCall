@@ -320,10 +320,16 @@ fun AimCallScreenModern(
                             }
                         }
                     }
-                    Spacer(Modifier.weight(1f, fill = true))
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 26.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Spacer(Modifier.height(12.dp))
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                        val keySize = minOf(84.dp, (maxWidth - 32.dp) / 3)
+                        Column(
+                            Modifier.fillMaxWidth().align(Alignment.Center).padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
                         listOf("123", "456", "789", "*0#").forEach { row ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)) {
                                 row.forEach { digit ->
                                     val letters = when (digit) { '2' -> "ABC"; '3' -> "DEF"; '4' -> "GHI"; '5' -> "JKL"; '6' -> "MNO"; '7' -> "PQRS"; '8' -> "TUV"; '9' -> "WXYZ"; '0' -> "+"; else -> "" }
                                     val keyTint = if (lightTheme) {
@@ -336,7 +342,7 @@ fun AimCallScreenModern(
                                         }
                                     } else p.raised
                                     Column(
-                                        Modifier.size(58.dp).clip(CircleShape)
+                                        Modifier.size(keySize).clip(CircleShape)
                                             .background(keyTint)
                                             .clickable { pressKey(digit) },
                                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
@@ -350,7 +356,7 @@ fun AimCallScreenModern(
                         Row(Modifier.fillMaxWidth().padding(top = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                             Spacer(Modifier.weight(1f))
                             Box(
-                                Modifier.size(58.dp).clip(CircleShape)
+                                Modifier.size(minOf(72.dp, keySize)).clip(CircleShape)
                                     .background(Brush.linearGradient(listOf(Color(0xFF28B99B), Color(0xFF087C6A))))
                                     .clickable(enabled = if (inCall) true else connected && number.isNotBlank() && !active) {
                                         if (inCall) onHangUp() else onCall(toE164Bangladesh(number.trim()))
@@ -358,6 +364,7 @@ fun AimCallScreenModern(
                                 contentAlignment = Alignment.Center
                             ) { Icon(if (inCall) Icons.Default.CallEnd else Icons.Default.Call, if (inCall) "End call" else "Call", tint = Color.White, modifier = Modifier.size(26.dp)) }
                             Spacer(Modifier.weight(1f))
+                        }
                         }
                     }
                 }
