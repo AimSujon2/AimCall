@@ -120,7 +120,7 @@ fun AimCallScreenModern(
         if (granted) contacts = loadDialContacts(context)
     }
     LaunchedEffect(tab) {
-        if (tab == "contacts" && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+        if ((tab == "contacts" || tab == "recents") && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
             contacts = loadDialContacts(context)
         }
     }
@@ -338,7 +338,7 @@ fun AimCallScreenModern(
                         items(callHistory) { entry ->
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(p.surface).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(entry.address, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text(contacts.firstOrNull { normalizeDial(it.number) == normalizeDial(entry.address.substringAfter(":").substringBefore("@")) }?.name ?: entry.address, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                     Text(entry.direction + " • " + entry.result + " • " + showDuration(entry.durationSeconds.toInt()), color = p.secondary, fontSize = 10.sp)
                                     Text(SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(entry.timestamp)), color = p.secondary, fontSize = 10.sp)
                                 }
