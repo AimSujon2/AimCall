@@ -6,6 +6,9 @@ import android.content.Intent
 import android.net.Uri
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.media.MediaPlayer
+import java.io.File
+import androidx.core.content.FileProvider
 import android.media.ToneGenerator
 import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -318,6 +321,7 @@ fun AimCallScreenModern(
                         }
                     }
                 }
+                "recordings" -> RecordingLibraryScreen(p, context)
                 "recents" -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -461,6 +465,7 @@ fun AimCallScreenModern(
                 DialNav("dial", "Keypad", Icons.Default.Dialpad, tab, p) { tab = it }
                 DialNav("contacts", "Contacts", Icons.Default.Contacts, tab, p) { tab = it }
                 DialNav("recents", "Recents", Icons.Default.History, tab, p) { tab = it }
+                DialNav("recordings", "Recordings", Icons.Default.LibraryMusic, tab, p) { tab = it }
                 DialNav("settings", "Settings", Icons.Default.Settings, tab, p) { tab = it }
             }
         }
@@ -666,4 +671,42 @@ private fun showDuration(total: Int): String {
     val minutes = (total % 3600) / 60
     val seconds = total % 60
     return if (hours > 0) "%d:%02d:%02d".format(minutes / 60, minutes % 60, seconds) else "%02d:%02d".format(minutes, seconds)
+}
+
+@Composable
+private fun RecordingLibraryScreen(p: DialPalette, context: Context) {
+    val directory = remember { File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_MUSIC) ?: File(context.filesDir, "Music"), "AimCall") }
+    var recordings by remember { mutableStateOf(directory.listFiles()?.filter { it.isFile && it.extension.lowercase() in setOf("wav", "mka") }?.sortedByDescending { it.lastModified() } ?: emptyList()) }
+    var playingPath by remember { mutableStateOf<String?>(null) }
+    val player = remember { mutableStateOf<MediaPlayer?>(null) }
+    DisposableEffect(Unit) { onDispose { runCatching { player.value?.stop() }; player.value?.release(); player.value = null } }
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)) {
+        Text("Recordings", color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Text("${recordings.size} saved call recordings", color = p.secondary, fontSize = 12.sp)
+        Spacer(Modifier.height(10.dp))
+        if (recordings.isEmpty()) Text("No recordings yet. Start recording during a connected call.", color = p.secondary, modifier = Modifier.padding(12.dp))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(recordings, key = { it.absolutePath }) { file ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(file.nameWithoutExtension, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        Text("${file.length() / 1024} KB • ${SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date(file.lastModified()))}", color = p.secondary, fontSize = 10.sp)
+                    }
+                    IconButton(onClick = {
+                        if (playingPath == file.absolutePath) { runCatching { player.value?.stop() }; player.value?.release(); player.value = null; playingPath = null }
+                        else {
+                            runCatching { player.value?.release() }
+                            player.value = MediaPlayer().apply { setDataSource(file.absolutePath); setOnCompletionListener { playingPath = null; release(); player.value = null }; prepare(); start() }
+                            playingPath = file.absolutePath
+                        }
+                    }) { Icon(if (playingPath == file.absolutePath) Icons.Default.Stop else Icons.Default.PlayArrow, "Play or stop", tint = p.accent) }
+                    IconButton(onClick = {
+                        val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "audio/wav"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }, "Share recording"))
+                    }) { Icon(Icons.Default.Share, "Share recording", tint = p.secondary) }
+                    IconButton(onClick = { file.delete(); recordings = directory.listFiles()?.filter { it.isFile && it.extension.lowercase() in setOf("wav", "mka") }?.sortedByDescending { it.lastModified() } ?: emptyList() }) { Icon(Icons.Default.Delete, "Delete recording", tint = p.danger) }
+                }
+            }
+        }
+    }
 }
