@@ -144,8 +144,11 @@ fun AimCallScreenModern(
                     require(input != null) { "Cannot read selected ringtone" }
                     FileOutputStream(target).use { output -> input.copyTo(output) }
                 }
-                val header = target.inputStream().use { input -> ByteArray(4).also { input.read(it) } }
-                require(String(header, Charsets.US_ASCII) == "RIFF") { "Linphone custom ringtone must be a WAV file. Choose a WAV ringtone." }
+                val wavHeader = target.inputStream().use { input -> ByteArray(44).also { require(input.read(it) == 44) { "WAV file is incomplete" } } }
+                val isRiffWave = String(wavHeader, 0, 4, Charsets.US_ASCII) == "RIFF" && String(wavHeader, 8, 4, Charsets.US_ASCII) == "WAVE"
+                val pcmFormat = (wavHeader[20].toInt() and 0xff) or ((wavHeader[21].toInt() and 0xff) shl 8)
+                val bitsPerSample = (wavHeader[34].toInt() and 0xff) or ((wavHeader[35].toInt() and 0xff) shl 8)
+                require(isRiffWave && pcmFormat == 1 && bitsPerSample == 16) { "Linphone requires 16-bit PCM WAV for a custom ringtone. Choose a 16-bit PCM WAV file." }
                 ringtonePath = target.absolutePath
                 ringtoneLabel = uri.lastPathSegment ?: "Custom WAV"
                 context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putString("ringtone_path", ringtonePath).putString("ringtone_label", ringtoneLabel).apply()
