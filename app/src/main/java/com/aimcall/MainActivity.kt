@@ -399,7 +399,8 @@ class MainActivity : ComponentActivity() {
             .setTitle("Allow background call delivery")
             .setMessage("For more reliable incoming SIP calls, exclude AimCall from battery optimization. Xiaomi, OPPO and Samsung devices may also require Auto-start or Unrestricted battery use to be enabled manually.")
             .setNegativeButton("Not now", null)
-            .setPositiveButton("Open settings") { _, _ ->
+            .setNeutralButton("OEM autostart") { _, _ -> openOemBackgroundSettings() }
+            .setPositiveButton("Battery exemption") { _, _ ->
                 val request = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
                     data = android.net.Uri.parse("package:$packageName")
                 }
@@ -408,6 +409,28 @@ class MainActivity : ComponentActivity() {
                 }
             }
             .show()
+    }
+
+    private fun openOemBackgroundSettings() {
+        val manufacturer = android.os.Build.MANUFACTURER.lowercase(Locale.ROOT)
+        val intent = when {
+            manufacturer.contains("xiaomi") || manufacturer.contains("redmi") || manufacturer.contains("poco") ->
+                Intent("miui.intent.action.OP_AUTO_START").setPackage("com.miui.securitycenter")
+            manufacturer.contains("oppo") || manufacturer.contains("realme") ->
+                Intent().setComponent(ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"))
+            manufacturer.contains("samsung") ->
+                Intent("android.settings.APP_BATTERY_SETTINGS").putExtra("android.provider.extra.APP_PACKAGE", packageName)
+            else -> Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = android.net.Uri.parse("package:$packageName")
+            }
+        }
+        runCatching { startActivity(intent) }.onFailure {
+            runCatching {
+                startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = android.net.Uri.parse("package:$packageName")
+                })
+            }
+        }
     }
 
     private fun hasMicrophonePermission(): Boolean =
