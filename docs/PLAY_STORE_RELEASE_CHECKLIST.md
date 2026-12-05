@@ -124,3 +124,17 @@ FCM is disabled by default. To prepare the app:
 6. Implement and test the provider-specific token registration, token rotation, push-to-SIP wake-up and call correlation before enabling the switch for users.
 
 **Current limitation:** this commit adds the Firebase Messaging receiver and a disabled-by-default settings switch only. It intentionally does not claim that incoming calls will ring after process death. Provider gateway compatibility, Firebase project configuration, token upload, payload parsing and background SIP wake-up are still required.
+
+## Call quality and network handover
+
+AimCall prefers Opus/48 kHz, then G.722/8 kHz when present in the bundled Linphone SDK. Other codecs remain enabled as fallbacks, so the negotiated codec is still determined by the provider and remote endpoint. Software echo cancellation and adaptive audio jitter compensation are enabled for subsequent calls. STUN and ICE are opt-in account settings; use the provider's STUN/TURN endpoint rather than assuming a public server.
+
+On Android default-network changes, AimCall notifies the existing Linphone Core of network reachability and does not tear down an active call or recreate the Core. Seamless Wi-Fi/mobile handover is not guaranteed: RTP continuity depends on provider NAT/session behavior, ICE candidates, and whether the remote endpoint accepts any required SIP re-INVITE.
+
+## Contacts and local call handling
+
+READ_CONTACTS is requested only when the user opens Contacts or explicitly allows contact matching. Names, favorites and blocked numbers are stored/queried locally. Bangladesh mobile numbers in local 01XXXXXXXXX format are converted to +8801XXXXXXXXX when dialed. DND and blocked-number rules reject incoming calls locally. Call waiting requires provider-side support; enabling two-call capacity does not guarantee the provider will offer a second INVITE, and full multi-call hold/swap UI remains a separate integration requirement.
+
+## Recording library
+
+Call recordings remain in AimCall's app-private Music/AimCall folder. The Recordings tab lists WAV/MKA files and supports playback, sharing through a non-exported FileProvider, and deletion. Recording is user-initiated. Android's OS microphone privacy indicator and required foreground-service notification are not suppressed.
