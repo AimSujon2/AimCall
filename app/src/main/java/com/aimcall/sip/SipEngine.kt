@@ -136,8 +136,8 @@ class SipEngine(
         params.setTransport(transport)
         // Verify TLS certificates and hostnames; never silently accept invalid certificates.
         if (tlsEnabled) {
-            sipCore.setVerifyServerCertificates(true)
-            sipCore.setVerifyServerCn(true)
+            sipCore.verifyServerCertificates(true)
+            sipCore.verifyServerCn(true)
         }
         // SRTP is opt-in and must also be supported by the SIP provider.
         sipCore.setMediaEncryption(if (srtpEnabled) MediaEncryption.SRTP else MediaEncryption.None)
