@@ -72,7 +72,7 @@ fun AimCallScreenModern(
     onClearCallHistory: () -> Unit, onDeleteCallHistoryEntry: (Int) -> Unit,
     onSelectAudioEndpoint: (String) -> Unit, onToggleMute: () -> Unit, onToggleSpeaker: () -> Unit, onCall: (String) -> Unit,
     onAnswer: () -> Unit, onHangUp: () -> Unit, onToggleHold: () -> Unit, onSendDtmf: (Char) -> Unit,
-    onRegister: (String, String, String, Int) -> Unit, onReconnectAccount: () -> Unit,
+    onRegister: (String, String, String, Int, Boolean, Boolean) -> Unit, onReconnectAccount: () -> Unit,
     onDisconnect: () -> Unit, onForgetAccount: () -> Unit
 ) {
     val context = LocalContext.current
@@ -82,7 +82,10 @@ fun AimCallScreenModern(
     var contacts by remember { mutableStateOf<List<DialContact>>(emptyList()) }
     var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
-    var server by rememberSaveable { mutableStateOf("103.170.231.10") }
+    var server by rememberSaveable { mutableStateOf("") }
+    var tlsEnabled by rememberSaveable { mutableStateOf(false) }
+    var srtpEnabled by rememberSaveable { mutableStateOf(false) }
+    var pushEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_push", Context.MODE_PRIVATE).getBoolean("enabled", false)) }
     var port by rememberSaveable { mutableStateOf("5060") }
     var showFields by rememberSaveable { mutableStateOf(true) }
     var forgetConfirm by remember { mutableStateOf(false) }
@@ -349,11 +352,41 @@ fun AimCallScreenModern(
                                 OutlinedTextField(password, { password = it }, label = { Text("SIP password") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation(), colors = dialFieldColors(p))
                                 OutlinedTextField(server, { server = it }, label = { Text("SIP server") }, modifier = Modifier.fillMaxWidth(), singleLine = true, colors = dialFieldColors(p))
                                 OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, label = { Text("SIP port") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = dialFieldColors(p))
-                                Button(onClick = { port.toIntOrNull()?.let { onRegister(username.trim(), password, server.trim(), it) } }, enabled = !connected && username.isNotBlank() && password.isNotBlank() && server.isNotBlank() && (port.toIntOrNull()?.let { it in 1..65535 } == true), modifier = Modifier.fillMaxWidth()) { Text("Connect account") }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("SIP over TLS", color = p.text, fontWeight = FontWeight.SemiBold)
+                                        Text("Enable only if your provider supports TLS and the selected port.", color = p.secondary, fontSize = 10.sp)
+                                    }
+                                    Switch(checked = tlsEnabled, onCheckedChange = { tlsEnabled = it })
+                                }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("SRTP media encryption", color = p.text, fontWeight = FontWeight.SemiBold)
+                                        Text("Enable only if your provider negotiates SRTP.", color = p.secondary, fontSize = 10.sp)
+                                    }
+                                    Switch(checked = srtpEnabled, onCheckedChange = { srtpEnabled = it })
+                                }
+                                Button(onClick = { port.toIntOrNull()?.let { onRegister(username.trim(), password, server.trim(), it, tlsEnabled, srtpEnabled) } }, enabled = !connected && username.isNotBlank() && password.isNotBlank() && server.isNotBlank() && (port.toIntOrNull()?.let { it in 1..65535 } == true), modifier = Modifier.fillMaxWidth()) { Text("Connect account") }
                             }
                             OutlinedButton(onClick = onReconnectAccount, enabled = !active, modifier = Modifier.fillMaxWidth()) { Text("Reconnect saved account") }
                             OutlinedButton(onClick = onDisconnect, enabled = connected && !active, modifier = Modifier.fillMaxWidth()) { Text("Disconnect account") }
                             OutlinedButton(onClick = { forgetConfirm = true }, enabled = !active, modifier = Modifier.fillMaxWidth()) { Text("Forget saved account", color = p.danger) }
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("INCOMING CALL PUSH", color = p.accent, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("FCM push integration", color = p.text, fontWeight = FontWeight.SemiBold)
+                                    Text("Off by default. Requires Firebase configuration and a SIP-provider push gateway.", color = p.secondary, fontSize = 10.sp)
+                                }
+                                Switch(checked = pushEnabled, onCheckedChange = {
+                                    pushEnabled = it
+                                    context.getSharedPreferences("aimcall_push", Context.MODE_PRIVATE).edit().putBoolean("enabled", it).apply()
+                                })
+                            }
+                            if (pushEnabled) Text("Push token is kept on this device only. No token is sent to a server until a provider gateway is configured.", color = p.secondary, fontSize = 10.sp)
                         }
                     }
                     Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
