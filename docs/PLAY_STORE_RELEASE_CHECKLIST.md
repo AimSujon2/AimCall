@@ -99,8 +99,8 @@ export AIMCALL_UPLOAD_STORE_PASSWORD='your-keystore-password'
 export AIMCALL_UPLOAD_KEY_ALIAS='aimcall-upload'
 export AIMCALL_UPLOAD_KEY_PASSWORD='your-key-password'
 
-./gradlew :app:assembleRelease
-./gradlew :app:bundleRelease
+gradle --no-daemon :app:assembleRelease
+gradle --no-daemon :app:bundleRelease
 ```
 
 Outputs:
