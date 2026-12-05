@@ -82,7 +82,7 @@ fun AimCallScreenModern(
     onSelectAudioEndpoint: (String) -> Unit, onToggleMute: () -> Unit, onToggleSpeaker: () -> Unit, onCall: (String) -> Unit,
     onAnswer: () -> Unit, onHangUp: () -> Unit, onToggleHold: () -> Unit, onSendDtmf: (Char) -> Unit,
     onRegister: (String, String, String, Int, Boolean, Boolean, Boolean, Boolean, String) -> Unit, onReconnectAccount: () -> Unit,
-    onDisconnect: () -> Unit, onForgetAccount: () -> Unit, onShareDiagnostics: () -> Unit
+    onDisconnect: () -> Unit, onForgetAccount: () -> Unit, onShareDiagnostics: () -> Unit, onSetRingtone: (String?) -> Unit
 ) {
     val context = LocalContext.current
     var tab by rememberSaveable { mutableStateOf("dial") }
@@ -153,6 +153,7 @@ fun AimCallScreenModern(
                 ringtonePath = target.absolutePath
                 ringtoneLabel = uri.lastPathSegment ?: "Custom WAV"
                 context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putString("ringtone_path", ringtonePath).putString("ringtone_label", ringtoneLabel).apply()
+                onSetRingtone(ringtonePath)
             }.onFailure { android.widget.Toast.makeText(context, it.message ?: "Could not set ringtone", android.widget.Toast.LENGTH_LONG).show() }
         }
     }
@@ -428,14 +429,19 @@ fun AimCallScreenModern(
                             Text(stringResource(R.string.ringtone), color = p.text, fontWeight = FontWeight.SemiBold)
                             Text(ringtoneLabel, color = p.secondary, fontSize = 11.sp)
                             OutlinedButton(onClick = {
-                                val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_RINGTONE)
-                                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, context.getString(R.string.choose_ringtone))
-                                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE)
+                                    type = "audio/*"
                                 }
                                 ringtonePicker.launch(intent)
                             }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.choose_ringtone)) }
+                            Text("Select a 16-bit PCM WAV file. Other audio formats are not supported by Linphone.", color = p.secondary, fontSize = 10.sp)
+                            OutlinedButton(onClick = {
+                                ringtonePath = ""
+                                ringtoneLabel = context.getString(R.string.default_ringtone)
+                                context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().remove("ringtone_path").putString("ringtone_label", ringtoneLabel).apply()
+                                onSetRingtone(null)
+                            }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.default_ringtone)) }
                             Divider(color = p.outline)
                             Text(stringResource(R.string.diagnostics), color = p.text, fontWeight = FontWeight.SemiBold)
                             Text(stringResource(R.string.diagnostics_description), color = p.secondary, fontSize = 10.sp)
