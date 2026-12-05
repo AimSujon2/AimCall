@@ -196,7 +196,6 @@ class SipEngine(
         val sipCore = core ?: return
         runCatching {
             sipCore.setNetworkReachable(reachable)
-            sipCore.setSipNetworkReachable(reachable)
             Log.i(TAG, "Network reachability updated: reachable=$reachable, inCall=${sipCore.inCall()}")
         }.onFailure { Log.w(TAG, "Could not update Linphone network reachability", it) }
     }
