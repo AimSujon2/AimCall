@@ -46,7 +46,7 @@ jobs:
           AIMCALL_UPLOAD_STORE_PASSWORD: ${{ secrets.AIMCALL_UPLOAD_STORE_PASSWORD }}
           AIMCALL_UPLOAD_KEY_ALIAS: ${{ secrets.AIMCALL_UPLOAD_KEY_ALIAS }}
           AIMCALL_UPLOAD_KEY_PASSWORD: ${{ secrets.AIMCALL_UPLOAD_KEY_PASSWORD }}
-        run: gradle --no-daemon :app:bundleRelease
+        run: gradle --no-daemon :app:assembleRelease :app:bundleRelease
       - name: Verify 16 KB native library compatibility
         shell: bash
         run: |
@@ -70,23 +70,32 @@ jobs:
             done < <(readelf -l "$so" | awk '$1 == "LOAD" { print $NF }')
           done
           echo "All bundled native libraries have 16 KB-compatible LOAD alignment."
-      - name: Verify signed AAB and checksum
+      - name: Verify signed release APK and AAB
         id: bundle
         shell: bash
         run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
           AAB="app/build/outputs/bundle/release/app-release.aab"
+          test -s "$APK"
           test -s "$AAB"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --verbose "$APK"
           jarsigner -verify -verbose -certs "$AAB" 2>&1 | tee "$RUNNER_TEMP/aab-signature-check.txt"
           grep -qi "jar verified" "$RUNNER_TEMP/aab-signature-check.txt"
+          sha256sum "$APK" > "$APK.sha256"
           sha256sum "$AAB" > "$AAB.sha256"
-          echo "path=$AAB" >> "$GITHUB_OUTPUT"
+          echo "apk=$APK" >> "$GITHUB_OUTPUT"
+          echo "aab=$AAB" >> "$GITHUB_OUTPUT"
       - name: Upload Play Store bundle
         uses: actions/upload-artifact@v4
         with:
           name: aimcall-play-release-v${{ github.run_number }}
           path: |
-            ${{ steps.bundle.outputs.path }}
-            ${{ steps.bundle.outputs.path }}.sha256
+            ${{ steps.bundle.outputs.apk }}
+            ${{ steps.bundle.outputs.apk }}.sha256
+            ${{ steps.bundle.outputs.aab }}
+            ${{ steps.bundle.outputs.aab }}.sha256
           if-no-files-found: error
       - name: Remove temporary signing material
         if: always()
