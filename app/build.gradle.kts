@@ -8,7 +8,6 @@ if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 }
 
-//}
 
 val uploadStoreFile = System.getenv("AIMCALL_UPLOAD_STORE_FILE")
 val uploadStorePassword = System.getenv("AIMCALL_UPLOAD_STORE_PASSWORD")
@@ -30,7 +29,7 @@ android {
         versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // AimCall currently targets 64-bit Android devices. Exclude the bundled 32-bit ZXing binary, which is not 16 KB ELF-page aligned.
+        // Ship both 64-bit and 32-bit ARM variants; CI validates every packaged native ELF segment.
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
