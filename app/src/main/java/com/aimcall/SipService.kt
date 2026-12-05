@@ -533,15 +533,21 @@ class SipService : Service() {
                             lastRegistrationMessage = "Network disconnected. Waiting for internet connection…"
                             registrationCallback?.invoke(RegistrationState.Failed, lastRegistrationMessage)
                         }
+                    } else {
+                        // Wi-Fi may have been replaced by mobile data already.
+                        // Keep the existing Core and let Linphone rebind its transports.
+                        sipEngine.setNetworkReachable(true)
                     }
                 }
             }
 
             override fun onAvailable(network: Network) {
                 mainHandler.post {
+                    // onAvailable also fires during Wi-Fi <-> mobile handover while
+                    // the old default network is still being torn down.
+                    sipEngine.setNetworkReachable(true)
                     if (!networkWasLost) return@post
                     networkWasLost = false
-                    sipEngine.setNetworkReachable(true)
                     if (sipCallInProgress || externalTelecomCall) {
                         lastRegistrationMessage = "Network restored. SIP media recovery requested…"
                         registrationCallback?.invoke(lastRegistrationState ?: RegistrationState.Progress, lastRegistrationMessage)
