@@ -390,8 +390,8 @@ fun AimCallScreenModern(
                     }
                 }
                 else -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Settings", color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                    Text("Make AimCall feel right for you", color = p.secondary, fontSize = 12.sp)
+                    Text(stringResource(R.string.settings), color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.settings_subtitle), color = p.secondary, fontSize = 12.sp)
                     Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) { Text("Appearance", color = p.text, fontWeight = FontWeight.SemiBold); Text("Choose your preferred theme", color = p.secondary, fontSize = 11.sp) }
@@ -567,10 +567,10 @@ fun AimCallScreenModern(
                 horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically
             ) {
                 DialNav("dial", "Keypad", Icons.Default.Dialpad, tab, p) { tab = it }
-                DialNav("contacts", "Contacts", Icons.Default.Contacts, tab, p) { tab = it }
-                DialNav("recents", "Recents", Icons.Default.History, tab, p) { tab = it }
-                DialNav("recordings", "Recordings", Icons.Default.LibraryMusic, tab, p) { tab = it }
-                DialNav("settings", "Settings", Icons.Default.Settings, tab, p) { tab = it }
+                DialNav("contacts", stringResource(R.string.contacts), Icons.Default.Contacts, tab, p) { tab = it }
+                DialNav("recents", stringResource(R.string.recents), Icons.Default.History, tab, p) { tab = it }
+                DialNav("recordings", stringResource(R.string.recordings), Icons.Default.LibraryMusic, tab, p) { tab = it }
+                DialNav("settings", stringResource(R.string.settings), Icons.Default.Settings, tab, p) { tab = it }
             }
         }
     }
@@ -608,28 +608,28 @@ private fun InCallPanel(
         Box(Modifier.size(86.dp).clip(CircleShape).background(p.accentSoft), contentAlignment = Alignment.Center) {
             Icon(Icons.Default.Person, null, tint = p.accent, modifier = Modifier.size(42.dp))
         }
-        Text(if (incoming) "Incoming call" else if (isHeld) "On hold" else if (inCall) "Connected" else "Calling…",
+        Text(if (incoming) stringResource(R.string.incoming_call) else if (isHeld) stringResource(R.string.on_hold) else if (inCall) stringResource(R.string.call_connected) else stringResource(R.string.calling),
             color = p.text, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Text(if (inCall) showDuration(elapsed, banglaDigits) else "AimCall SIP audio call", color = p.secondary, fontSize = 14.sp)
+        Text(if (inCall) showDuration(elapsed, banglaDigits) else stringResource(R.string.sip_audio_call), color = p.secondary, fontSize = 14.sp)
         if (incoming) {
             Button(onClick = onAnswer, colors = ButtonDefaults.buttonColors(containerColor = p.accent)) {
-                Icon(Icons.Default.Call, null); Spacer(Modifier.width(8.dp)); Text("Answer")
+                Icon(Icons.Default.Call, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.answer))
             }
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CallControlTile("Mute", if (isMuted) Icons.Default.MicOff else Icons.Default.Mic, isMuted, p, onToggleMute, Modifier.weight(1f))
-                CallControlTile("Speaker", Icons.Default.VolumeUp, isSpeakerOn, p, onToggleSpeaker, Modifier.weight(1f))
-                CallControlTile(if (isHeld) "Resume" else "Hold", Icons.Default.Pause, isHeld, p, onToggleHold, Modifier.weight(1f))
+                CallControlTile(stringResource(if (isMuted) R.string.unmute else R.string.mute), if (isMuted) Icons.Default.MicOff else Icons.Default.Mic, isMuted, p, onToggleMute, Modifier.weight(1f))
+                CallControlTile(stringResource(R.string.speaker), Icons.Default.VolumeUp, isSpeakerOn, p, onToggleSpeaker, Modifier.weight(1f))
+                CallControlTile(stringResource(if (isHeld) R.string.resume else R.string.hold), Icons.Default.Pause, isHeld, p, onToggleHold, Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CallControlTile("Keypad", Icons.Default.Dialpad, showKeypad, p, onToggleKeypad, Modifier.weight(1f))
+                CallControlTile(stringResource(R.string.keypad), Icons.Default.Dialpad, showKeypad, p, onToggleKeypad, Modifier.weight(1f))
                 Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(p.surface).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.VolumeUp, null, tint = p.accent)
-                    Text("Audio route", color = p.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.audio_route), color = p.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     if (audioEndpoints.isNotEmpty()) {
                         var expanded by remember { mutableStateOf(false) }
                         Box {
-                            TextButton(onClick = { expanded = true }) { Text(audioEndpoints.firstOrNull { it.id == currentAudioEndpointId }?.name ?: "Select", color = p.accent, maxLines = 1) }
+                            TextButton(onClick = { expanded = true }) { Text(audioEndpoints.firstOrNull { it.id == currentAudioEndpointId }?.name ?: stringResource(R.string.select), color = p.accent, maxLines = 1) }
                             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                                 audioEndpoints.forEach { endpoint ->
                                     DropdownMenuItem(text = { Text(endpoint.name) }, onClick = { onSelectAudioEndpoint(endpoint.id); expanded = false })
@@ -689,7 +689,7 @@ private fun InCallPanel(
         Button(onClick = onHangUp, modifier = Modifier.fillMaxWidth().height(68.dp),
             shape = RoundedCornerShape(30.dp), colors = ButtonDefaults.buttonColors(containerColor = p.danger, contentColor = Color.White)) {
             Icon(Icons.Default.CallEnd, null, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(9.dp)); Text("END CALL", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(9.dp)); Text(stringResource(R.string.end_call).uppercase(), fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
