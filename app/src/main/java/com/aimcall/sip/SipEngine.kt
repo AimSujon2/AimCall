@@ -100,7 +100,7 @@ class SipEngine(
         }
     }
 
-    fun register(username: String, password: String, domain: String, port: Int = 5060, tlsEnabled: Boolean = false, srtpEnabled: Boolean = false) {
+    fun register(username: String, password: String, domain: String, port: Int = 5060, tlsEnabled: Boolean = false, srtpEnabled: Boolean = false, stunEnabled: Boolean = false, iceEnabled: Boolean = false, stunServer: String = "") {
         require(username.isNotBlank()) { "SIP username is required" }
         require(password.isNotBlank()) { "SIP password is required" }
         require(domain.isNotBlank()) { "SIP server is required" }
@@ -142,9 +142,23 @@ class SipEngine(
         // SRTP is opt-in and must also be supported by the SIP provider.
         sipCore.setMediaEncryption(if (srtpEnabled) MediaEncryption.SRTP else MediaEncryption.None)
         sipCore.setMediaEncryptionMandatory(srtpEnabled)
+        // Voice quality defaults: enable software echo cancellation and adaptive jitter compensation.
+        sipCore.setEchoCancellationEnabled(true)
+        sipCore.setAudioAdaptiveJittcompEnabled(true)
+        // Prefer Opus, then G.722 when present. Keep all other codecs enabled as fallbacks.
+        val audioPayloads = sipCore.audioPayloadTypes
+        val preferred = audioPayloads.filter {
+            (it.mimeType.equals("opus", true) && it.clockRate == 48000) ||
+                (it.mimeType.equals("G722", true) && it.clockRate == 8000)
+        }.sortedBy { if (it.mimeType.equals("opus", true)) 0 else 1 }
+        val preferredSet = preferred.toSet()
+        val orderedPayloads = preferred + audioPayloads.filter { it !in preferredSet }
+        sipCore.setAudioPayloadTypes(orderedPayloads.toTypedArray())
+        Log.i(TAG, "Audio codec preference: " + orderedPayloads.filter { it.enabled() }.joinToString { "${it.mimeType}/${it.clockRate}" })
         val natPolicy = sipCore.createNatPolicy()
-        natPolicy.setStunServer("stun.zoiper.com:3478")
-        natPolicy.setStunEnabled(true)
+        natPolicy.setStunServer(stunServer.trim().ifBlank { null })
+        natPolicy.setStunEnabled(stunEnabled && stunServer.isNotBlank())
+        natPolicy.setIceEnabled(iceEnabled)
         params.setNatPolicy(natPolicy)
         params.setExpires(60)
         params.setRegisterEnabled(true)
@@ -162,6 +176,19 @@ class SipEngine(
         }
     }
 
+    /**
+     * Notify Linphone when Android changes the default network. Keep the Core and
+     * active Call alive so Linphone can recover SIP/RTP transport on network handover.
+     * This method deliberately does not touch physical audio routing.
+     */
+    fun setNetworkReachable(reachable: Boolean) {
+        val sipCore = core ?: return
+        runCatching {
+            sipCore.setNetworkReachable(reachable)
+            sipCore.setSipNetworkReachable(reachable)
+            Log.i(TAG, "Network reachability updated: reachable=$reachable, inCall=${sipCore.inCall()}")
+        }.onFailure { Log.w(TAG, "Could not update Linphone network reachability", it) }
+    }
     fun makeCall(destination: String, telecomManagedAudio: Boolean = false) {
         val sipCore = core ?: error("Connect the SIP account first")
         require(destination.isNotBlank()) { "Enter a phone number or SIP address" }
