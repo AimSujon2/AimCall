@@ -2,5 +2,4 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-files-path name="aimcall_recordings" path="Music/AimCall/" />
     <files-path name="aimcall_internal_recordings" path="Music/AimCall/" />
-    <cache-path name="aimcall_diagnostics" path="diagnostics/" />
 </paths>
