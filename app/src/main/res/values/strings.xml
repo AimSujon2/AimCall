@@ -9,11 +9,6 @@
     <string name="ringtone">Incoming call ringtone</string>
     <string name="choose_ringtone">Choose ringtone</string>
     <string name="default_ringtone">System default</string>
-    <string name="diagnostics">Diagnostics</string>
-    <string name="send_diagnostics">Share diagnostic logs</string>
-    <string name="diagnostics_description">Exports only AimCall audio, SIP and Telecom audio logs. Credentials are filtered before sharing.</string>
-    <string name="diagnostics_empty">No matching diagnostic logs were found.</string>
-    <string name="diagnostics_subject">AimCall diagnostic logs</string>
     <string name="appearance">Appearance</string>
     <string name="light">Light</string>
     <string name="dark">Dark</string>
