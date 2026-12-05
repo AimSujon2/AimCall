@@ -81,6 +81,7 @@ fun AimCallScreenModern(
     var search by rememberSaveable { mutableStateOf("") }
     var contacts by remember { mutableStateOf<List<DialContact>>(emptyList()) }
     var favoriteNumbers by remember { mutableStateOf(context.getSharedPreferences("aimcall_favorites", Context.MODE_PRIVATE).getStringSet("numbers", emptySet())?.toSet() ?: emptySet()) }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     var showContactsRationale by remember { mutableStateOf(false) }
     var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
@@ -302,7 +303,7 @@ fun AimCallScreenModern(
                 "contacts" -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)) {
                     Text("Contacts", color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
                     Text("People saved on this phone", color = p.secondary, fontSize = 12.sp)
-                    FilterChip(selected = favoriteNumbers.isNotEmpty(), onClick = { favoriteNumbers = if (favoriteNumbers.isEmpty()) contacts.map { normalizeDial(it.number) }.toSet() else emptySet() }, label = { Text(if (favoriteNumbers.isEmpty()) "Show favorites" else "All contacts") }, leadingIcon = { Icon(Icons.Default.Star, null) })
+                    FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = !favoritesOnly }, label = { Text(if (favoritesOnly) "Favorites" else "Show favorites") }, leadingIcon = { Icon(Icons.Default.Star, null) })
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search name or number") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, colors = dialFieldColors(p))
                     val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
@@ -311,7 +312,7 @@ fun AimCallScreenModern(
                         Button(onClick = { showContactsRationale = true }) { Text("Allow contacts") }
                     } else {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            items(contacts.filter { (it.name.contains(search, true) || it.number.contains(search)) && (favoriteNumbers.isEmpty() || favoriteNumbers.contains(normalizeDial(it.number))) }, key = { it.number }) { person ->
+                            items(contacts.filter { (it.name.contains(search, true) || it.number.contains(search)) && (!favoritesOnly || favoriteNumbers.contains(normalizeDial(it.number))) }, key = { it.number }) { person ->
                                 ContactRow(person, p, isFavorite = favoriteNumbers.contains(normalizeDial(person.number)), onToggleFavorite = { val key = normalizeDial(person.number); favoriteNumbers = if (favoriteNumbers.contains(key)) favoriteNumbers - key else favoriteNumbers + key; context.getSharedPreferences("aimcall_favorites", Context.MODE_PRIVATE).edit().putStringSet("numbers", favoriteNumbers).apply() }, onPick = { number = person.number; tab = "dial" }, onCall = { if (connected && !active) onCall(toE164Bangladesh(person.number)) else { number = person.number; tab = "dial" } })
                             }
                         }
