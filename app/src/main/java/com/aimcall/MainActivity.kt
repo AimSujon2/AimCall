@@ -73,7 +73,6 @@ import org.linphone.core.Call
 import org.linphone.core.RegistrationState
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 private val Background = Color(0xFF080F1B)
 private val SurfaceColor = Color(0xFF111D2D)
