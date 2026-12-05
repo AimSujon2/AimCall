@@ -75,6 +75,17 @@ class SipEngine(
             state: Call.State,
             message: String
         ) {
+            if (state == Call.State.IncomingReceived) {
+                val policies = appContext.getSharedPreferences("aimcall_call_policies", Context.MODE_PRIVATE)
+                val dnd = policies.getBoolean("dnd", false)
+                val blocked = policies.getStringSet("blocked_numbers", emptySet()).orEmpty()
+                val remote = runCatching { call.remoteAddress?.username.orEmpty().filter(Char::isDigit) }.getOrDefault("")
+                val blockedMatch = blocked.any { saved -> saved.filter(Char::isDigit).takeLast(10) == remote.takeLast(10) && remote.isNotBlank() }
+                if (dnd || blockedMatch) {
+                    Log.i(TAG, "Rejecting incoming call by local policy: dnd=$dnd blocked=$blockedMatch")
+                    call.terminate()
+                }
+            }
             if (state == Call.State.StreamsRunning) {
                 // Telecom may select its communication route after SIP media starts.
                 // Re-bind the live call to Linphone's current default input device.
