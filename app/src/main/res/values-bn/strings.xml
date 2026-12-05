@@ -9,11 +9,6 @@
     <string name="ringtone">ইনকামিং কলের রিংটোন</string>
     <string name="choose_ringtone">রিংটোন নির্বাচন</string>
     <string name="default_ringtone">সিস্টেমের ডিফল্ট</string>
-    <string name="diagnostics">ডায়াগনস্টিক</string>
-    <string name="send_diagnostics">ডায়াগনস্টিক লগ শেয়ার</string>
-    <string name="diagnostics_description">শুধু AimCall-এর অডিও, SIP ও Telecom অডিও লগ নেওয়া হবে। শেয়ারের আগে গোপন তথ্য ফিল্টার করা হবে।</string>
-    <string name="diagnostics_empty">কোনো প্রাসঙ্গিক ডায়াগনস্টিক লগ পাওয়া যায়নি।</string>
-    <string name="diagnostics_subject">AimCall ডায়াগনস্টিক লগ</string>
     <string name="appearance">থিম</string>
     <string name="light">লাইট</string>
     <string name="dark">ডার্ক</string>
