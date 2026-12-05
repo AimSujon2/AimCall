@@ -35,7 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Mic
@@ -834,7 +834,7 @@ private fun AimCallDialPad(
                 }
                 if (number.isNotEmpty()) {
                     androidx.compose.material3.IconButton(onClick = { onNumberChange(number.dropLast(1)) }) {
-                        Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Delete", tint = muted)
+                        Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = "Delete", tint = muted)
                     }
                 }
             }
