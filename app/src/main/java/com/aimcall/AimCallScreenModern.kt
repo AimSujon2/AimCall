@@ -10,6 +10,12 @@ import android.media.MediaPlayer
 import java.io.File
 import androidx.core.content.FileProvider
 import android.media.ToneGenerator
+import android.media.RingtoneManager
+import android.os.PowerManager
+import android.media.AudioDeviceInfo
+import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
+import androidx.compose.ui.res.stringResource
+import java.io.FileOutputStream
 import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -76,7 +82,7 @@ fun AimCallScreenModern(
     onSelectAudioEndpoint: (String) -> Unit, onToggleMute: () -> Unit, onToggleSpeaker: () -> Unit, onCall: (String) -> Unit,
     onAnswer: () -> Unit, onHangUp: () -> Unit, onToggleHold: () -> Unit, onSendDtmf: (Char) -> Unit,
     onRegister: (String, String, String, Int, Boolean, Boolean, Boolean, Boolean, String) -> Unit, onReconnectAccount: () -> Unit,
-    onDisconnect: () -> Unit, onForgetAccount: () -> Unit
+    onDisconnect: () -> Unit, onForgetAccount: () -> Unit, onShareDiagnostics: () -> Unit
 ) {
     val context = LocalContext.current
     var tab by rememberSaveable { mutableStateOf("dial") }
@@ -104,13 +110,48 @@ fun AimCallScreenModern(
     var showFields by rememberSaveable { mutableStateOf(true) }
     var forgetConfirm by remember { mutableStateOf(false) }
     var clearConfirm by remember { mutableStateOf(false) }
-    var lightTheme by rememberSaveable { mutableStateOf(true) }
+    var lightTheme by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).getBoolean("light_theme", true)) }
+    var languageCode by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).getString("language", "en") ?: "en") }
+    var banglaDigits by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).getBoolean("bangla_digits", false)) }
+    var ringtonePath by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).getString("ringtone_path", "") ?: "") }
+    var ringtoneLabel by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).getString("ringtone_label", "System default") ?: "System default") }
     var elapsed by remember { mutableIntStateOf(0) }
     var callNote by rememberSaveable { mutableStateOf(currentCallNote) }
     LaunchedEffect(currentCallNote) { callNote = currentCallNote }
     LaunchedEffect(registrationStatus) { savedAccounts = SecureSipAccountStore(context).loadAll() }
     var showCallKeypad by rememberSaveable { mutableStateOf(false) }
     val p = if (lightTheme) LightDial else DarkDial
+    DisposableEffect(inCall, isSpeakerOn) {
+        val power = context.getSystemService(PowerManager::class.java)
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val externalOutput = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { device ->
+            device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                device.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || device.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                device.type == AudioDeviceInfo.TYPE_USB_HEADSET
+        }
+        val proximity = if (inCall && !isSpeakerOn && !externalOutput && power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
+            runCatching { power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "AimCall:Proximity").apply { setReferenceCounted(false); acquire() } }.getOrNull()
+        } else null
+        onDispose { runCatching { if (proximity?.isHeld == true) proximity.release() } }
+    }
+    val ringtonePicker = rememberLauncherForActivityResult(StartActivityForResult()) { result ->
+        val uri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        if (result.resultCode == android.app.Activity.RESULT_OK && uri != null) {
+            runCatching {
+                val dir = File(context.filesDir, "ringtones").apply { mkdirs() }
+                val target = File(dir, "incoming_custom.wav")
+                context.contentResolver.openInputStream(uri).use { input ->
+                    require(input != null) { "Cannot read selected ringtone" }
+                    FileOutputStream(target).use { output -> input.copyTo(output) }
+                }
+                val header = target.inputStream().use { input -> ByteArray(4).also { input.read(it) } }
+                require(String(header, Charsets.US_ASCII) == "RIFF") { "Linphone custom ringtone must be a WAV file. Choose a WAV ringtone." }
+                ringtonePath = target.absolutePath
+                ringtoneLabel = uri.lastPathSegment ?: "Custom WAV"
+                context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putString("ringtone_path", ringtonePath).putString("ringtone_label", ringtoneLabel).apply()
+            }.onFailure { android.widget.Toast.makeText(context, it.message ?: "Could not set ringtone", android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
     val connected = registrationStatus == RegistrationState.Ok.name
     val active = callStatus !in listOf("IDLE", Call.State.End.name, Call.State.Released.name, Call.State.Error.name)
     val inCall = callStatus == Call.State.StreamsRunning.name
@@ -227,7 +268,7 @@ fun AimCallScreenModern(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text(if (number.isBlank()) "Who do you want to call?" else number, color = if (number.isBlank()) p.secondary else p.text, fontSize = if (number.length > 15) 22.sp else 28.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                                Text(if (number.isBlank()) "Who do you want to call?" else if (banglaDigits) toBanglaDigits(number) else number, color = if (number.isBlank()) p.secondary else p.text, fontSize = if (number.length > 15) 22.sp else 28.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                                 Text(if (number.isBlank()) "Enter a number or search your contacts" else "Phone number", color = p.secondary, fontSize = 10.sp)
                             }
                             if (number.isNotEmpty()) {
@@ -354,9 +395,49 @@ fun AimCallScreenModern(
                     Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) { Text("Appearance", color = p.text, fontWeight = FontWeight.SemiBold); Text("Choose your preferred theme", color = p.secondary, fontSize = 11.sp) }
-                            FilterChip(selected = lightTheme, onClick = { lightTheme = true }, label = { Text("Light") }, leadingIcon = { Icon(Icons.Default.LightMode, null) })
+                            FilterChip(selected = lightTheme, onClick = { lightTheme = true; context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putBoolean("light_theme", true).apply() }, label = { Text("Light") }, leadingIcon = { Icon(Icons.Default.LightMode, null) })
                             Spacer(Modifier.width(5.dp))
-                            FilterChip(selected = !lightTheme, onClick = { lightTheme = false }, label = { Text("Dark") }, leadingIcon = { Icon(Icons.Default.DarkMode, null) })
+                            FilterChip(selected = !lightTheme, onClick = { lightTheme = false; context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putBoolean("light_theme", false).apply() }, label = { Text("Dark") }, leadingIcon = { Icon(Icons.Default.DarkMode, null) })
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(stringResource(R.string.language), color = p.text, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(selected = languageCode == "en", onClick = {
+                                    languageCode = "en"
+                                    context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putString("language", "en").apply()
+                                    (context as? android.app.Activity)?.recreate()
+                                }, label = { Text(stringResource(R.string.language_english)) })
+                                FilterChip(selected = languageCode == "bn", onClick = {
+                                    languageCode = "bn"
+                                    context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putString("language", "bn").apply()
+                                    (context as? android.app.Activity)?.recreate()
+                                }, label = { Text(stringResource(R.string.language_bangla)) })
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(stringResource(R.string.bangla_digits), color = p.text, modifier = Modifier.weight(1f))
+                                Switch(banglaDigits, { banglaDigits = it; context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putBoolean("bangla_digits", it).apply() })
+                            }
+                            Text(stringResource(R.string.font_note), color = p.secondary, fontSize = 10.sp)
+                            Divider(color = p.outline)
+                            Text(stringResource(R.string.ringtone), color = p.text, fontWeight = FontWeight.SemiBold)
+                            Text(ringtoneLabel, color = p.secondary, fontSize = 11.sp)
+                            OutlinedButton(onClick = {
+                                val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_RINGTONE)
+                                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, context.getString(R.string.choose_ringtone))
+                                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                }
+                                ringtonePicker.launch(intent)
+                            }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.choose_ringtone)) }
+                            Divider(color = p.outline)
+                            Text(stringResource(R.string.diagnostics), color = p.text, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.diagnostics_description), color = p.secondary, fontSize = 10.sp)
+                            OutlinedButton(onClick = onShareDiagnostics, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Default.BugReport, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.send_diagnostics))
+                            }
                         }
                     }
                     Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
@@ -529,7 +610,7 @@ private fun InCallPanel(
         }
         Text(if (incoming) "Incoming call" else if (isHeld) "On hold" else if (inCall) "Connected" else "Calling…",
             color = p.text, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Text(if (inCall) showDuration(elapsed) else "AimCall SIP audio call", color = p.secondary, fontSize = 14.sp)
+        Text(if (inCall) showDuration(elapsed, banglaDigits) else "AimCall SIP audio call", color = p.secondary, fontSize = 14.sp)
         if (incoming) {
             Button(onClick = onAnswer, colors = ButtonDefaults.buttonColors(containerColor = p.accent)) {
                 Icon(Icons.Default.Call, null); Spacer(Modifier.width(8.dp)); Text("Answer")
@@ -564,7 +645,7 @@ private fun InCallPanel(
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             row.forEach { digit ->
                                 Box(Modifier.size(68.dp).clip(CircleShape).background(p.surface).clickable { onDigit(digit) }, contentAlignment = Alignment.Center) {
-                                    Text(digit.toString(), color = p.text, fontSize = 23.sp, fontWeight = FontWeight.Medium)
+                                    Text(if (banglaDigits) toBanglaDigits(digit.toString()) else digit.toString(), color = p.text, fontSize = 23.sp, fontWeight = FontWeight.Medium)
                                 }
                             }
                         }
@@ -689,12 +770,16 @@ private fun toE164Bangladesh(value: String): String {
         else -> value.trim()
     }
 }
-private fun showDuration(total: Int): String {
+private fun showDuration(total: Int, bangla: Boolean = false): String {
     val hours = total / 3600
     val minutes = (total % 3600) / 60
     val seconds = total % 60
-    return if (hours > 0) "%d:%02d:%02d".format(minutes / 60, minutes % 60, seconds) else "%02d:%02d".format(minutes, seconds)
+    val value = if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%02d:%02d".format(minutes, seconds)
+    return if (bangla) toBanglaDigits(value) else value
 }
+private fun toBanglaDigits(value: String): String = value.map { ch ->
+    if (ch in '0'..'9') (ch.code + 0x09E6 - 0x30).toChar() else ch
+}.joinToString("")
 
 @Composable
 private fun RecordingLibraryScreen(p: DialPalette, context: Context) {
