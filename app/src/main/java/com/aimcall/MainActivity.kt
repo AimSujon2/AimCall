@@ -368,7 +368,6 @@ private fun AimCallScreen(
     var password by remember { mutableStateOf("") }
     var server by remember { mutableStateOf("103.170.231.10") }
     var portText by remember { mutableStateOf("5060") }
-    var destination by remember { mutableStateOf("") }
     var showAccountFields by remember { mutableStateOf(true) }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var showClearHistoryConfirmation by remember { mutableStateOf(false) }
@@ -573,47 +572,33 @@ private fun AimCallScreen(
                             Text("Connecting call…", color = Accent, fontSize = 12.sp)
                         }
                     }
-                    OutlinedTextField(
-                        value = destination,
-                        onValueChange = { destination = it },
-                        label = { Text("Phone number or SIP URI") },
-                        placeholder = { Text("Enter destination") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = aimTextFieldColors()
+                    DialerPad(
+                        callHistory = callHistory,
+                        registrationStatus = registrationStatus,
+                        activeCall = activeCall,
+                        onCall = onCall
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(
-                            onClick = { onCall(destination.trim()) },
-                            enabled = connected && destination.isNotBlank() && !activeCall,
-                            modifier = Modifier.weight(1f).height(50.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Background)
-                        ) {
-                            Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(7.dp))
-                            Text("Call", fontWeight = FontWeight.Bold)
-                        }
-                        if (callStatus == Call.State.IncomingReceived.name) {
+                    if (callStatus == Call.State.IncomingReceived.name || activeCall) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+                            if (callStatus == Call.State.IncomingReceived.name) {
+                                Button(
+                                    onClick = onAnswer,
+                                    modifier = Modifier.weight(1f).height(50.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16865F))
+                                ) { Text("Answer", fontWeight = FontWeight.Bold) }
+                            }
                             Button(
-                                onClick = onAnswer,
+                                onClick = onHangUp,
+                                enabled = activeCall,
                                 modifier = Modifier.weight(1f).height(50.dp),
                                 shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16865F))
-                            ) { Text("Answer", fontWeight = FontWeight.Bold) }
-                        }
-                        Button(
-                            onClick = onHangUp,
-                            enabled = activeCall,
-                            modifier = Modifier.weight(1f).height(50.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF512433), contentColor = Color(0xFFFFA2B0))
-                        ) {
-                            Icon(Icons.Default.CallEnd, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("End", fontWeight = FontWeight.Bold)
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF512433), contentColor = Color(0xFFFFA2B0))
+                            ) {
+                                Icon(Icons.Default.CallEnd, contentDescription = "End call", modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("End", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                     if (callStatus == Call.State.StreamsRunning.name) {
