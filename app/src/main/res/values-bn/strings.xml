@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AimCall</string>
+    <string name="settings">সেটিংস</string>
+    <string name="language">ভাষা</string>
+    <string name="language_english">English</string>
+    <string name="language_bangla">বাংলা</string>
+    <string name="bangla_digits">বাংলা সংখ্যা দেখান</string>
+    <string name="ringtone">ইনকামিং কলের রিংটোন</string>
+    <string name="choose_ringtone">রিংটোন নির্বাচন</string>
+    <string name="default_ringtone">সিস্টেমের ডিফল্ট</string>
+    <string name="diagnostics">ডায়াগনস্টিক</string>
+    <string name="send_diagnostics">ডায়াগনস্টিক লগ শেয়ার</string>
+    <string name="diagnostics_description">শুধু AimCall-এর অডিও, SIP ও Telecom অডিও লগ নেওয়া হবে। শেয়ারের আগে গোপন তথ্য ফিল্টার করা হবে।</string>
+    <string name="diagnostics_empty">কোনো প্রাসঙ্গিক ডায়াগনস্টিক লগ পাওয়া যায়নি।</string>
+    <string name="diagnostics_subject">AimCall ডায়াগনস্টিক লগ</string>
+    <string name="appearance">থিম</string>
+    <string name="light">লাইট</string>
+    <string name="dark">ডার্ক</string>
+    <string name="mute">মিউট</string>
+    <string name="unmute">মিউট বন্ধ</string>
+    <string name="speaker">স্পিকার</string>
+    <string name="earpiece">ইয়ারপিস</string>
+    <string name="hold">হোল্ড</string>
+    <string name="resume">চালু করুন</string>
+    <string name="keypad">কিপ্যাড</string>
+    <string name="end_call">কল শেষ</string>
+    <string name="connected">সংযুক্ত</string>
+    <string name="incoming_call">ইনকামিং কল</string>
+    <string name="calling">কল করা হচ্ছে…</string>
+    <string name="call_controls">কল নিয়ন্ত্রণ</string>
+    <string name="font_note">পরিষ্কার বাংলা লেখার জন্য ডিভাইসের Noto Sans Bengali ফন্ট ব্যবহার করা হবে।</string>
+</resources>
