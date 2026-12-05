@@ -29,7 +29,7 @@ android {
         versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Ship both 64-bit and 32-bit ARM variants; CI validates every packaged native ELF segment.
+        // Ship both 64-bit and 32-bit ARM variants; CI checks 16 KB ELF alignment for arm64.
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
