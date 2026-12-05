@@ -197,6 +197,12 @@ class SipEngine(
      * active Call alive so Linphone can recover SIP/RTP transport on network handover.
      * This method deliberately does not touch physical audio routing.
      */
+    fun setCustomRingtone(path: String?) {
+        val sipCore = core ?: return
+        runCatching { sipCore.setRing(path?.takeIf { it.isNotBlank() }) }
+            .onFailure { Log.w(TAG, "Could not update custom ringtone", it) }
+    }
+
     fun setNetworkReachable(reachable: Boolean) {
         val sipCore = core ?: return
         runCatching {
