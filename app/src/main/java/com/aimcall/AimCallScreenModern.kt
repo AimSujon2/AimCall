@@ -82,7 +82,7 @@ fun AimCallScreenModern(
     onSelectAudioEndpoint: (String) -> Unit, onToggleMute: () -> Unit, onToggleSpeaker: () -> Unit, onCall: (String) -> Unit,
     onAnswer: () -> Unit, onHangUp: () -> Unit, onToggleHold: () -> Unit, onSendDtmf: (Char) -> Unit,
     onRegister: (String, String, String, Int, Boolean, Boolean, Boolean, Boolean, String) -> Unit, onReconnectAccount: () -> Unit,
-    onDisconnect: () -> Unit, onForgetAccount: () -> Unit, onShareDiagnostics: () -> Unit, onSetRingtone: (String?) -> Unit
+    onDisconnect: () -> Unit, onForgetAccount: () -> Unit, onSetRingtone: (String?) -> Unit
 ) {
     val context = LocalContext.current
     var tab by rememberSaveable { mutableStateOf("dial") }
@@ -105,7 +105,6 @@ fun AimCallScreenModern(
     var iceEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_network", Context.MODE_PRIVATE).getBoolean("ice", false)) }
     var stunServer by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_network", Context.MODE_PRIVATE).getString("stun_server", "") ?: "") }
     var savedAccounts by remember { mutableStateOf(SecureSipAccountStore(context).loadAll()) }
-    var pushEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_push", Context.MODE_PRIVATE).getBoolean("enabled", false)) }
     var port by rememberSaveable { mutableStateOf("5060") }
     var showFields by rememberSaveable { mutableStateOf(true) }
     var forgetConfirm by remember { mutableStateOf(false) }
@@ -442,12 +441,6 @@ fun AimCallScreenModern(
                                 context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().remove("ringtone_path").putString("ringtone_label", ringtoneLabel).apply()
                                 onSetRingtone(null)
                             }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.default_ringtone)) }
-                            Divider(color = p.outline)
-                            Text(stringResource(R.string.diagnostics), color = p.text, fontWeight = FontWeight.SemiBold)
-                            Text(stringResource(R.string.diagnostics_description), color = p.secondary, fontSize = 10.sp)
-                            OutlinedButton(onClick = onShareDiagnostics, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.Default.BugReport, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.send_diagnostics))
-                            }
                         }
                     }
                     Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
@@ -533,22 +526,6 @@ fun AimCallScreenModern(
                                 TextButton(onClick = { val value = normalizeDial(blockedNumberInput); if (value.isNotBlank()) { blockedNumbers = blockedNumbers + value; context.getSharedPreferences("aimcall_call_policies", Context.MODE_PRIVATE).edit().putStringSet("blocked_numbers", blockedNumbers).apply(); blockedNumberInput = "" } }) { Text("Block", color = p.accent) }
                             }
                             blockedNumbers.forEach { blocked -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text(blocked, color = p.text, modifier = Modifier.weight(1f)); TextButton(onClick = { blockedNumbers = blockedNumbers - blocked; context.getSharedPreferences("aimcall_call_policies", Context.MODE_PRIVATE).edit().putStringSet("blocked_numbers", blockedNumbers).apply() }) { Text("Remove", color = p.danger) } } }
-                        }
-                    }
-                    Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("INCOMING CALL PUSH", color = p.accent, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("FCM push integration", color = p.text, fontWeight = FontWeight.SemiBold)
-                                    Text("Off by default. Requires Firebase configuration and a SIP-provider push gateway.", color = p.secondary, fontSize = 10.sp)
-                                }
-                                Switch(checked = pushEnabled, onCheckedChange = {
-                                    pushEnabled = it
-                                    context.getSharedPreferences("aimcall_push", Context.MODE_PRIVATE).edit().putBoolean("enabled", it).apply()
-                                })
-                            }
-                            if (pushEnabled) Text("Push token is kept on this device only. No token is sent to a server until a provider gateway is configured.", color = p.secondary, fontSize = 10.sp)
                         }
                     }
                     Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
