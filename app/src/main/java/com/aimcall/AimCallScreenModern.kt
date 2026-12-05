@@ -6,6 +6,9 @@ import android.content.Intent
 import android.net.Uri
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.media.MediaPlayer
+import java.io.File
+import androidx.core.content.FileProvider
 import android.media.ToneGenerator
 import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -72,7 +75,7 @@ fun AimCallScreenModern(
     onClearCallHistory: () -> Unit, onDeleteCallHistoryEntry: (Int) -> Unit,
     onSelectAudioEndpoint: (String) -> Unit, onToggleMute: () -> Unit, onToggleSpeaker: () -> Unit, onCall: (String) -> Unit,
     onAnswer: () -> Unit, onHangUp: () -> Unit, onToggleHold: () -> Unit, onSendDtmf: (Char) -> Unit,
-    onRegister: (String, String, String, Int, Boolean, Boolean) -> Unit, onReconnectAccount: () -> Unit,
+    onRegister: (String, String, String, Int, Boolean, Boolean, Boolean, Boolean, String) -> Unit, onReconnectAccount: () -> Unit,
     onDisconnect: () -> Unit, onForgetAccount: () -> Unit
 ) {
     val context = LocalContext.current
@@ -80,11 +83,22 @@ fun AimCallScreenModern(
     var number by rememberSaveable { mutableStateOf("") }
     var search by rememberSaveable { mutableStateOf("") }
     var contacts by remember { mutableStateOf<List<DialContact>>(emptyList()) }
+    var favoriteNumbers by remember { mutableStateOf(context.getSharedPreferences("aimcall_favorites", Context.MODE_PRIVATE).getStringSet("numbers", emptySet())?.toSet() ?: emptySet()) }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var showContactsRationale by remember { mutableStateOf(false) }
+    var callWaitingEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_call_policies", Context.MODE_PRIVATE).getBoolean("call_waiting", false)) }
+    var dndEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_call_policies", Context.MODE_PRIVATE).getBoolean("dnd", false)) }
+    var blockedNumberInput by rememberSaveable { mutableStateOf("") }
+    var blockedNumbers by remember { mutableStateOf(context.getSharedPreferences("aimcall_call_policies", Context.MODE_PRIVATE).getStringSet("blocked_numbers", emptySet())?.toSet() ?: emptySet()) }
     var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var server by rememberSaveable { mutableStateOf("") }
     var tlsEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_security", Context.MODE_PRIVATE).getBoolean("tls", false)) }
     var srtpEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_security", Context.MODE_PRIVATE).getBoolean("srtp", false)) }
+    var stunEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_network", Context.MODE_PRIVATE).getBoolean("stun", false)) }
+    var iceEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_network", Context.MODE_PRIVATE).getBoolean("ice", false)) }
+    var stunServer by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_network", Context.MODE_PRIVATE).getString("stun_server", "") ?: "") }
+    var savedAccounts by remember { mutableStateOf(SecureSipAccountStore(context).loadAll()) }
     var pushEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_push", Context.MODE_PRIVATE).getBoolean("enabled", false)) }
     var port by rememberSaveable { mutableStateOf("5060") }
     var showFields by rememberSaveable { mutableStateOf(true) }
@@ -94,6 +108,7 @@ fun AimCallScreenModern(
     var elapsed by remember { mutableIntStateOf(0) }
     var callNote by rememberSaveable { mutableStateOf(currentCallNote) }
     LaunchedEffect(currentCallNote) { callNote = currentCallNote }
+    LaunchedEffect(registrationStatus) { savedAccounts = SecureSipAccountStore(context).loadAll() }
     var showCallKeypad by rememberSaveable { mutableStateOf(false) }
     val p = if (lightTheme) LightDial else DarkDial
     val connected = registrationStatus == RegistrationState.Ok.name
@@ -105,7 +120,7 @@ fun AimCallScreenModern(
         if (granted) contacts = loadDialContacts(context)
     }
     LaunchedEffect(tab) {
-        if (tab == "contacts" && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+        if ((tab == "contacts" || tab == "recents") && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
             contacts = loadDialContacts(context)
         }
     }
@@ -238,7 +253,7 @@ fun AimCallScreenModern(
                                                     Text(person.name, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1)
                                                     Text(person.number, color = p.secondary, fontSize = 10.sp, maxLines = 1)
                                                 }
-                                                IconButton(onClick = { if (connected && !active) onCall(person.number) else number = person.number }, modifier = Modifier.size(36.dp)) {
+                                                IconButton(onClick = { if (connected && !active) onCall(toE164Bangladesh(person.number)) else number = person.number }, modifier = Modifier.size(36.dp)) {
                                                     Icon(Icons.Default.Call, "Call ${person.name}", tint = p.accent, modifier = Modifier.size(19.dp))
                                                 }
                                             }
@@ -253,7 +268,7 @@ fun AimCallScreenModern(
                                             color = p.secondary, fontSize = 11.sp, modifier = Modifier.weight(1f)
                                         )
                                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-                                            TextButton(onClick = { permission.launch(Manifest.permission.READ_CONTACTS) }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("Allow", color = p.accent, fontSize = 11.sp) }
+                                            TextButton(onClick = { showContactsRationale = true }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("Allow", color = p.accent, fontSize = 11.sp) }
                                         }
                                     }
                                 }
@@ -284,7 +299,7 @@ fun AimCallScreenModern(
                                 Modifier.size(58.dp).clip(CircleShape)
                                     .background(Brush.linearGradient(listOf(Color(0xFF28B99B), Color(0xFF087C6A))))
                                     .clickable(enabled = if (inCall) true else connected && number.isNotBlank() && !active) {
-                                        if (inCall) onHangUp() else onCall(number.trim())
+                                        if (inCall) onHangUp() else onCall(toE164Bangladesh(number.trim()))
                                     },
                                 contentAlignment = Alignment.Center
                             ) { Icon(if (inCall) Icons.Default.CallEnd else Icons.Default.Call, if (inCall) "End call" else "Call", tint = Color.White, modifier = Modifier.size(26.dp)) }
@@ -295,20 +310,22 @@ fun AimCallScreenModern(
                 "contacts" -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)) {
                     Text("Contacts", color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
                     Text("People saved on this phone", color = p.secondary, fontSize = 12.sp)
+                    FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = !favoritesOnly }, label = { Text(if (favoritesOnly) "Favorites" else "Show favorites") }, leadingIcon = { Icon(Icons.Default.Star, null) })
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search name or number") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, colors = dialFieldColors(p))
                     val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
                     if (!allowed) {
-                        Text("Allow access to browse and call your phone contacts.", color = p.secondary, modifier = Modifier.padding(12.dp))
-                        Button(onClick = { permission.launch(Manifest.permission.READ_CONTACTS) }) { Text("Allow contacts") }
+                        Text("Contacts permission lets AimCall read names and phone numbers from this device to show caller names and let you dial saved contacts. Your contacts are not uploaded.", color = p.secondary, modifier = Modifier.padding(12.dp))
+                        Button(onClick = { showContactsRationale = true }) { Text("Allow contacts") }
                     } else {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            items(contacts.filter { it.name.contains(search, true) || it.number.contains(search) }, key = { it.number }) { person ->
-                                ContactRow(person, p, onPick = { number = person.number; tab = "dial" }, onCall = { if (connected && !active) onCall(person.number) else { number = person.number; tab = "dial" } })
+                            items(contacts.filter { (it.name.contains(search, true) || it.number.contains(search)) && (!favoritesOnly || favoriteNumbers.contains(normalizeDial(it.number))) }, key = { it.number }) { person ->
+                                ContactRow(person, p, isFavorite = favoriteNumbers.contains(normalizeDial(person.number)), onToggleFavorite = { val key = normalizeDial(person.number); favoriteNumbers = if (favoriteNumbers.contains(key)) favoriteNumbers - key else favoriteNumbers + key; context.getSharedPreferences("aimcall_favorites", Context.MODE_PRIVATE).edit().putStringSet("numbers", favoriteNumbers).apply() }, onPick = { number = person.number; tab = "dial" }, onCall = { if (connected && !active) onCall(toE164Bangladesh(person.number)) else { number = person.number; tab = "dial" } })
                             }
                         }
                     }
                 }
+                "recordings" -> RecordingLibraryScreen(p, context)
                 "recents" -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -321,7 +338,7 @@ fun AimCallScreenModern(
                         items(callHistory) { entry ->
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(p.surface).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(entry.address, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text(contacts.firstOrNull { normalizeDial(it.number) == normalizeDial(entry.address.substringAfter(":").substringBefore("@")) }?.name ?: entry.address, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                     Text(entry.direction + " • " + entry.result + " • " + showDuration(entry.durationSeconds.toInt()), color = p.secondary, fontSize = 10.sp)
                                     Text(SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(entry.timestamp)), color = p.secondary, fontSize = 10.sp)
                                 }
@@ -372,11 +389,59 @@ fun AimCallScreenModern(
                                         context.getSharedPreferences("aimcall_security", Context.MODE_PRIVATE).edit().putBoolean("srtp", it).apply()
                                     })
                                 }
-                                Button(onClick = { port.toIntOrNull()?.let { onRegister(username.trim(), password, server.trim(), it, tlsEnabled, srtpEnabled) } }, enabled = !connected && username.isNotBlank() && password.isNotBlank() && server.isNotBlank() && (port.toIntOrNull()?.let { it in 1..65535 } == true), modifier = Modifier.fillMaxWidth()) { Text("Connect account") }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("STUN / ICE", color = p.text, fontWeight = FontWeight.SemiBold)
+                                        Text("Optional NAT traversal. Use the STUN server supplied by your provider.", color = p.secondary, fontSize = 10.sp)
+                                    }
+                                }
+                                OutlinedTextField(stunServer, { stunServer = it; context.getSharedPreferences("aimcall_network", Context.MODE_PRIVATE).edit().putString("stun_server", it).apply() }, label = { Text("STUN server (e.g. stun.example.com:3478)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, colors = dialFieldColors(p))
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Enable STUN", color = p.text, modifier = Modifier.weight(1f))
+                                    Switch(stunEnabled, { stunEnabled = it; context.getSharedPreferences("aimcall_network", Context.MODE_PRIVATE).edit().putBoolean("stun", it).apply() })
+                                }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Enable ICE", color = p.text, modifier = Modifier.weight(1f))
+                                    Switch(iceEnabled, { iceEnabled = it; context.getSharedPreferences("aimcall_network", Context.MODE_PRIVATE).edit().putBoolean("ice", it).apply() })
+                                }
+                                Button(onClick = { port.toIntOrNull()?.let { onRegister(username.trim(), password, server.trim(), it, tlsEnabled, srtpEnabled, stunEnabled, iceEnabled, stunServer.trim()) } }, enabled = !connected && username.isNotBlank() && password.isNotBlank() && server.isNotBlank() && (port.toIntOrNull()?.let { it in 1..65535 } == true), modifier = Modifier.fillMaxWidth()) { Text("Connect / Save account") }
+                            }
+                            if (savedAccounts.isNotEmpty()) {
+                                Text("SAVED SIP ACCOUNTS", color = p.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                savedAccounts.forEach { saved ->
+                                    OutlinedButton(
+                                        onClick = {
+                                            username = saved.username; password = saved.password; server = saved.domain; port = saved.port.toString()
+                                            tlsEnabled = saved.tlsEnabled; srtpEnabled = saved.srtpEnabled; stunEnabled = saved.stunEnabled
+                                            iceEnabled = saved.iceEnabled; stunServer = saved.stunServer
+                                            if (!active) onRegister(saved.username, saved.password, saved.domain, saved.port, saved.tlsEnabled, saved.srtpEnabled, saved.stunEnabled, saved.iceEnabled, saved.stunServer)
+                                        },
+                                        enabled = !active, modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Use ${saved.username}@${saved.domain}") }
+                                }
                             }
                             OutlinedButton(onClick = onReconnectAccount, enabled = !active, modifier = Modifier.fillMaxWidth()) { Text("Reconnect saved account") }
                             OutlinedButton(onClick = onDisconnect, enabled = connected && !active, modifier = Modifier.fillMaxWidth()) { Text("Disconnect account") }
                             OutlinedButton(onClick = { forgetConfirm = true }, enabled = !active, modifier = Modifier.fillMaxWidth()) { Text("Forget saved account", color = p.danger) }
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("CALL HANDLING", color = p.accent, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) { Text("Call waiting", color = p.text, fontWeight = FontWeight.SemiBold); Text("Allow a second incoming call if your SIP provider supports it.", color = p.secondary, fontSize = 10.sp) }
+                                Switch(callWaitingEnabled, { callWaitingEnabled = it; context.getSharedPreferences("aimcall_call_policies", Context.MODE_PRIVATE).edit().putBoolean("call_waiting", it).apply() })
+                            }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) { Text("Do Not Disturb", color = p.text, fontWeight = FontWeight.SemiBold); Text("Automatically reject incoming calls while enabled.", color = p.secondary, fontSize = 10.sp) }
+                                Switch(dndEnabled, { dndEnabled = it; context.getSharedPreferences("aimcall_call_policies", Context.MODE_PRIVATE).edit().putBoolean("dnd", it).apply() })
+                            }
+                            Text("BLOCKED NUMBERS", color = p.secondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(blockedNumberInput, { blockedNumberInput = it }, modifier = Modifier.weight(1f), label = { Text("Phone number") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), colors = dialFieldColors(p))
+                                TextButton(onClick = { val value = normalizeDial(blockedNumberInput); if (value.isNotBlank()) { blockedNumbers = blockedNumbers + value; context.getSharedPreferences("aimcall_call_policies", Context.MODE_PRIVATE).edit().putStringSet("blocked_numbers", blockedNumbers).apply(); blockedNumberInput = "" } }) { Text("Block", color = p.accent) }
+                            }
+                            blockedNumbers.forEach { blocked -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text(blocked, color = p.text, modifier = Modifier.weight(1f)); TextButton(onClick = { blockedNumbers = blockedNumbers - blocked; context.getSharedPreferences("aimcall_call_policies", Context.MODE_PRIVATE).edit().putStringSet("blocked_numbers", blockedNumbers).apply() }) { Text("Remove", color = p.danger) } } }
                         }
                     }
                     Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
@@ -423,11 +488,13 @@ fun AimCallScreenModern(
                 DialNav("dial", "Keypad", Icons.Default.Dialpad, tab, p) { tab = it }
                 DialNav("contacts", "Contacts", Icons.Default.Contacts, tab, p) { tab = it }
                 DialNav("recents", "Recents", Icons.Default.History, tab, p) { tab = it }
+                DialNav("recordings", "Recordings", Icons.Default.LibraryMusic, tab, p) { tab = it }
                 DialNav("settings", "Settings", Icons.Default.Settings, tab, p) { tab = it }
             }
         }
     }
 
+    if (showContactsRationale) AlertDialog(onDismissRequest = { showContactsRationale = false }, title = { Text("Allow contacts access?") }, text = { Text("AimCall reads contact names and phone numbers only to match caller IDs and let you dial people saved on this phone. Contacts are processed locally and are not uploaded.") }, confirmButton = { TextButton(onClick = { showContactsRationale = false; permission.launch(Manifest.permission.READ_CONTACTS) }) { Text("Continue") } }, dismissButton = { TextButton(onClick = { showContactsRationale = false }) { Text("Not now") } })
     if (forgetConfirm) AlertDialog(
         onDismissRequest = { forgetConfirm = false }, title = { Text("Forget SIP account?") },
         text = { Text("Remove the saved SIP login from this device?") },
@@ -560,7 +627,7 @@ private fun CallControlTile(
 }
 
 @Composable
-private fun ContactRow(person: DialContact, p: DialPalette, onPick: () -> Unit, onCall: () -> Unit) {
+private fun ContactRow(person: DialContact, p: DialPalette, isFavorite: Boolean, onToggleFavorite: () -> Unit, onPick: () -> Unit, onCall: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(p.surface).clickable { onPick() }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(39.dp).clip(CircleShape).background(p.accentSoft), contentAlignment = Alignment.Center) {
             Text(person.name.take(1).uppercase(), color = p.accent, fontWeight = FontWeight.Bold)
@@ -570,6 +637,7 @@ private fun ContactRow(person: DialContact, p: DialPalette, onPick: () -> Unit, 
             Text(person.name, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             Text(person.number, color = p.secondary, fontSize = 11.sp)
         }
+        IconButton(onClick = onToggleFavorite) { Icon(Icons.Default.Star, "Toggle favorite", tint = if (isFavorite) p.accent else p.secondary) }
         IconButton(onClick = onCall) { Icon(Icons.Default.Call, "Call ${person.name}", tint = p.accent) }
     }
 }
@@ -611,10 +679,57 @@ private fun loadDialContacts(context: Context): List<DialContact> {
     }
     return values.values.toList()
 }
-private fun normalizeDial(value: String) = value.filter(Char::isDigit)
+private fun normalizeDial(value: String) = value.filter(Char::isDigit).let { digits -> if (digits.startsWith("880")) "0" + digits.drop(3) else digits }
+private fun toE164Bangladesh(value: String): String {
+    val digits = value.filter(Char::isDigit)
+    return when {
+        digits.startsWith("880") && digits.length >= 12 -> "+$digits"
+        digits.startsWith("0") && digits.length == 11 -> "+88$digits"
+        digits.startsWith("1") && digits.length == 10 -> "+880$digits"
+        else -> value.trim()
+    }
+}
 private fun showDuration(total: Int): String {
     val hours = total / 3600
     val minutes = (total % 3600) / 60
     val seconds = total % 60
     return if (hours > 0) "%d:%02d:%02d".format(minutes / 60, minutes % 60, seconds) else "%02d:%02d".format(minutes, seconds)
+}
+
+@Composable
+private fun RecordingLibraryScreen(p: DialPalette, context: Context) {
+    val directory = remember { File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_MUSIC) ?: File(context.filesDir, "Music"), "AimCall") }
+    var recordings by remember { mutableStateOf(directory.listFiles()?.filter { it.isFile && it.extension.lowercase() in setOf("wav", "mka") }?.sortedByDescending { it.lastModified() } ?: emptyList()) }
+    var playingPath by remember { mutableStateOf<String?>(null) }
+    val player = remember { mutableStateOf<MediaPlayer?>(null) }
+    DisposableEffect(Unit) { onDispose { runCatching { player.value?.stop() }; player.value?.release(); player.value = null } }
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)) {
+        Text("Recordings", color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Text("${recordings.size} saved call recordings", color = p.secondary, fontSize = 12.sp)
+        Spacer(Modifier.height(10.dp))
+        if (recordings.isEmpty()) Text("No recordings yet. Start recording during a connected call.", color = p.secondary, modifier = Modifier.padding(12.dp))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(recordings, key = { it.absolutePath }) { file ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(file.nameWithoutExtension, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        Text("${file.length() / 1024} KB • ${SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date(file.lastModified()))}", color = p.secondary, fontSize = 10.sp)
+                    }
+                    IconButton(onClick = {
+                        if (playingPath == file.absolutePath) { runCatching { player.value?.stop() }; player.value?.release(); player.value = null; playingPath = null }
+                        else {
+                            runCatching { player.value?.release() }
+                            player.value = MediaPlayer().apply { setDataSource(file.absolutePath); setOnCompletionListener { playingPath = null; release(); player.value = null }; prepare(); start() }
+                            playingPath = file.absolutePath
+                        }
+                    }) { Icon(if (playingPath == file.absolutePath) Icons.Default.Stop else Icons.Default.PlayArrow, "Play or stop", tint = p.accent) }
+                    IconButton(onClick = {
+                        val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "audio/wav"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }, "Share recording"))
+                    }) { Icon(Icons.Default.Share, "Share recording", tint = p.secondary) }
+                    IconButton(onClick = { file.delete(); recordings = directory.listFiles()?.filter { it.isFile && it.extension.lowercase() in setOf("wav", "mka") }?.sortedByDescending { it.lastModified() } ?: emptyList() }) { Icon(Icons.Default.Delete, "Delete recording", tint = p.danger) }
+                }
+            }
+        }
+    }
 }
