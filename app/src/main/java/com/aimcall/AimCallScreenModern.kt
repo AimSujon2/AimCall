@@ -127,7 +127,8 @@ fun AimCallScreenModern(
         val externalOutput = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { device ->
             device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
                 device.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || device.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                device.type == AudioDeviceInfo.TYPE_USB_HEADSET
+                device.type == AudioDeviceInfo.TYPE_USB_HEADSET || device.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                device.type == AudioDeviceInfo.TYPE_HEARING_AID || device.type == AudioDeviceInfo.TYPE_USB_DEVICE || device.type == AudioDeviceInfo.TYPE_LINE_ANALOG
         }
         val proximity = if (inCall && !isSpeakerOn && !externalOutput && power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
             runCatching { power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "AimCall:Proximity").apply { setReferenceCounted(false); acquire() } }.getOrNull()
@@ -211,10 +212,10 @@ fun AimCallScreenModern(
                 }
                 Surface(shape = RoundedCornerShape(30.dp), color = p.surface, tonalElevation = 1.dp) {
                     Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { lightTheme = true }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { lightTheme = true; context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putBoolean("light_theme", true).apply() }, modifier = Modifier.size(36.dp)) {
                             Icon(Icons.Default.LightMode, "Light theme", tint = if (lightTheme) p.accent else p.secondary)
                         }
-                        IconButton(onClick = { lightTheme = false }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { lightTheme = false; context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putBoolean("light_theme", false).apply() }, modifier = Modifier.size(36.dp)) {
                             Icon(Icons.Default.DarkMode, "Dark theme", tint = if (!lightTheme) p.accent else p.secondary)
                         }
                     }
