@@ -4,12 +4,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-if (file("google-services.json").exists()) {
-    apply(plugin = "com.google.gms.google-services")
-    apply(plugin = "com.google.firebase.crashlytics")
-}
-
-
 val uploadStoreFile = System.getenv("AIMCALL_UPLOAD_STORE_FILE")
 val uploadStorePassword = System.getenv("AIMCALL_UPLOAD_STORE_PASSWORD")
 val uploadKeyAlias = System.getenv("AIMCALL_UPLOAD_KEY_ALIAS")
@@ -89,8 +83,5 @@ dependencies {
     implementation("androidx.core:core-telecom:1.0.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.linphone:linphone-sdk-android:5.5.42")
-    implementation(platform("com.google.firebase:firebase-bom:33.10.0"))
-    implementation("com.google.firebase:firebase-messaging")
-    implementation("com.google.firebase:firebase-crashlytics")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
