@@ -35,6 +35,7 @@ class SipEngine(
     private var registeredDomain: String? = null
     private var recordingFile: File? = null
     private var recordingActive = false
+    private var srtpEnabled = false
 
     private val listener = object : CoreListenerStub() {
         override fun onAudioDevicesListUpdated(core: Core) {
@@ -107,6 +108,7 @@ class SipEngine(
 
         unregister()
         registeredDomain = domain
+        this.srtpEnabled = srtpEnabled
         val sipCore = factory.createCore(null, null, appContext)
         core = sipCore
         sipCore.addListener(listener)
@@ -132,8 +134,14 @@ class SipEngine(
         check(params.setIdentityAddress(identity) == 0) { "Invalid SIP identity" }
         check(params.setServerAddress(server) == 0) { "Invalid SIP server address" }
         params.setTransport(transport)
+        // Verify TLS certificates and hostnames; never silently accept invalid certificates.
+        if (tlsEnabled) {
+            sipCore.setVerifyServerCertificates(true)
+            sipCore.setVerifyServerCn(true)
+        }
         // SRTP is opt-in and must also be supported by the SIP provider.
         sipCore.setMediaEncryption(if (srtpEnabled) MediaEncryption.SRTP else MediaEncryption.None)
+        sipCore.setMediaEncryptionMandatory(srtpEnabled)
         val natPolicy = sipCore.createNatPolicy()
         natPolicy.setStunServer("stun.zoiper.com:3478")
         natPolicy.setStunEnabled(true)
@@ -182,6 +190,7 @@ class SipEngine(
             ?: error("Could not create call audio parameters")
         callParams.setAudioEnabled(true)
         callParams.setMicEnabled(true)
+        callParams.setMediaEncryption(if (srtpEnabled) MediaEncryption.SRTP else MediaEncryption.None)
         recordingFile = createRecordingFile()
         callParams.setRecordFile(recordingFile?.absolutePath)
         // Setting an output file does not start recording. Recording remains opt-in.
@@ -211,6 +220,7 @@ class SipEngine(
         val callParams = sipCore.createCallParams(call) ?: error("Could not prepare incoming call parameters")
         callParams.setAudioEnabled(true)
         callParams.setMicEnabled(true)
+        callParams.setMediaEncryption(if (srtpEnabled) MediaEncryption.SRTP else MediaEncryption.None)
         recordingFile = createRecordingFile()
         callParams.setRecordFile(recordingFile?.absolutePath)
         check(call.acceptWithParams(callParams) == 0) { "Could not answer the call" }
