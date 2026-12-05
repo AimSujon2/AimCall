@@ -419,6 +419,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onShareDiagnostics = { shareDiagnosticLogs() },
+                    onSetRingtone = { path -> runCatching { sipService?.setCustomRingtone(path) } },
                     onForgetAccount = {
                         try {
                             checkNotNull(sipService) { "SIP service is starting" }.forgetAccount()
