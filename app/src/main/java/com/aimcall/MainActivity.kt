@@ -338,11 +338,11 @@ class MainActivity : ComponentActivity() {
                             callMessage = error.message ?: "Could not send keypad tone"
                         }
                     },
-                    onRegister = { username, password, domain, port, tlsEnabled, srtpEnabled ->
+                    onRegister = { username, password, domain, port, tlsEnabled, srtpEnabled, stunEnabled, iceEnabled, stunServer ->
                         registrationStatus = "REGISTERING"
                         registrationMessage = "Connecting securely to your SIP provider…"
                         try {
-                            checkNotNull(sipService) { "SIP service is starting" }.register(username.trim(), password, domain.trim(), port, tlsEnabled, srtpEnabled)
+                            checkNotNull(sipService) { "SIP service is starting" }.register(username.trim(), password, domain.trim(), port, tlsEnabled, srtpEnabled, stunEnabled, iceEnabled, stunServer)
                         } catch (error: Exception) {
                             registrationStatus = "ERROR"
                             registrationMessage = error.message ?: "SIP connection failed"
