@@ -1,0 +1,9 @@
+# Firebase project configuration is supplied privately for FCM-enabled builds.
+app/google-services.json
+
+# Android/Gradle build output
+.gradle/
+**/build/
+local.properties
+*.jks
+*.keystore
