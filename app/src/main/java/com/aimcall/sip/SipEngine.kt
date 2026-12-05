@@ -374,13 +374,15 @@ class SipEngine(
         )
         val target = when {
             external != null -> external
-            current?.type in listOf(
-                AudioDevice.Type.Bluetooth,
-                AudioDevice.Type.HearingAid,
-                AudioDevice.Type.BluetoothA2DP,
-                AudioDevice.Type.Headset,
-                AudioDevice.Type.Headphones
-            ) -> findOutputDevice(core, listOf(AudioDevice.Type.Earpiece, AudioDevice.Type.Speaker))
+            current?.type?.let { type ->
+                type in listOf(
+                    AudioDevice.Type.Bluetooth,
+                    AudioDevice.Type.HearingAid,
+                    AudioDevice.Type.BluetoothA2DP,
+                    AudioDevice.Type.Headset,
+                    AudioDevice.Type.Headphones
+                )
+            } == true -> findOutputDevice(core, listOf(AudioDevice.Type.Earpiece, AudioDevice.Type.Speaker))
             else -> null
         } ?: return
         if (current?.deviceName != target.deviceName || current?.type != target.type) {
