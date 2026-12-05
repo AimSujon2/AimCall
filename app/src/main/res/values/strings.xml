@@ -30,4 +30,17 @@
     <string name="calling">Calling…</string>
     <string name="call_controls">Call controls</string>
     <string name="font_note">Bangla text uses the device's Noto Sans Bengali fallback for clear rendering.</string>
+    <string name="answer">Answer</string>
+    <string name="on_hold">On hold</string>
+    <string name="call_connected">Call connected</string>
+    <string name="sip_audio_call">AimCall SIP audio call</string>
+    <string name="audio_route">Audio route</string>
+    <string name="select">Select</string>
+    <string name="call">Call</string>
+    <string name="contacts">Contacts</string>
+    <string name="recents">Recents</string>
+    <string name="recordings">Recordings</string>
+    <string name="show_duration">Duration</string>
+    <string name="settings_subtitle">Make AimCall feel right for you</string>
+    <string name="call_ended">Call ended</string>
 </resources>
