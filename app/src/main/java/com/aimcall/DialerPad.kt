@@ -185,7 +185,8 @@ internal fun DialerPad(
     }
     val isRegistered = registrationStatus == org.linphone.core.RegistrationState.Ok.name
     val displayNumber = formatDialerNumber(number, showBengaliDigits)
-    val lastDialed = recentNumbers.firstOrNull() ?: callHistory.sortedByDescending { it.timestamp }.firstOrNull()?.address
+    val lastDialed = callHistory.sortedByDescending { it.timestamp }
+        .firstOrNull { it.direction.equals("OUTGOING", ignoreCase = true) }?.address
 
     fun playKeyTone(key: Char) {
         if (!keypadTones) return
