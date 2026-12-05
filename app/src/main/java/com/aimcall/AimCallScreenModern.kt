@@ -248,7 +248,7 @@ fun AimCallScreenModern(
                     InCallPanel(
                         p = p, inCall = inCall, incoming = callStatus == Call.State.IncomingReceived.name,
                         elapsed = elapsed, isMuted = isMuted, isSpeakerOn = isSpeakerOn, isHeld = isHeld,
-                        isRecording = isRecording, recordingFilePath = recordingFilePath, onToggleRecording = onToggleRecording,
+                        isRecording = isRecording, recordingFilePath = recordingFilePath, onToggleRecording = onToggleRecording, banglaDigits = banglaDigits,
                         showKeypad = showCallKeypad, note = callNote,
                         audioEndpoints = audioEndpoints, currentAudioEndpointId = currentAudioEndpointId,
                         onAnswer = onAnswer, onHangUp = onHangUp, onToggleMute = onToggleMute, onToggleSpeaker = onToggleSpeaker,
@@ -594,7 +594,7 @@ fun AimCallScreenModern(
 private fun InCallPanel(
     p: DialPalette, inCall: Boolean, incoming: Boolean, elapsed: Int,
     isMuted: Boolean, isSpeakerOn: Boolean, isHeld: Boolean, isRecording: Boolean, recordingFilePath: String,
-    onToggleRecording: () -> Unit, showKeypad: Boolean, note: String,
+    onToggleRecording: () -> Unit, banglaDigits: Boolean, showKeypad: Boolean, note: String,
     audioEndpoints: List<com.aimcall.telecom.AudioEndpoint>, currentAudioEndpointId: String?,
     onAnswer: () -> Unit, onHangUp: () -> Unit, onToggleMute: () -> Unit, onToggleSpeaker: () -> Unit,
     onToggleHold: () -> Unit, onToggleKeypad: () -> Unit, onDigit: (Char) -> Unit,
