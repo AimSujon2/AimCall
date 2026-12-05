@@ -136,7 +136,7 @@ fun AimCallScreenModern(
         onDispose { runCatching { if (proximity?.isHeld == true) proximity.release() } }
     }
     val ringtonePicker = rememberLauncherForActivityResult(StartActivityForResult()) { result ->
-        val uri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        val uri = result.data?.data
         if (result.resultCode == android.app.Activity.RESULT_OK && uri != null) {
             runCatching {
                 val dir = File(context.filesDir, "ringtones").apply { mkdirs() }
@@ -326,14 +326,23 @@ fun AimCallScreenModern(
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 row.forEach { digit ->
                                     val letters = when (digit) { '2' -> "ABC"; '3' -> "DEF"; '4' -> "GHI"; '5' -> "JKL"; '6' -> "MNO"; '7' -> "PQRS"; '8' -> "TUV"; '9' -> "WXYZ"; '0' -> "+"; else -> "" }
+                                    val keyTint = if (lightTheme) {
+                                        when (digit) {
+                                            '1', '4' -> Color(0xFFD8EFE5)
+                                            '2', '5', '8' -> Color(0xFFD7E8F7)
+                                            '3', '6' -> Color(0xFFE6DFF5)
+                                            '7', '*' -> Color(0xFFF5EBD6)
+                                            else -> Color(0xFFF5E2E2)
+                                        }
+                                    } else p.raised
                                     Column(
-                                        Modifier.weight(1f).height(58.dp).clip(RoundedCornerShape(19.dp))
-                                            .background(Brush.verticalGradient(listOf(p.surface, p.raised)))
+                                        Modifier.size(58.dp).clip(CircleShape)
+                                            .background(keyTint)
                                             .clickable { pressKey(digit) },
                                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
                                     ) {
-                                        Text(digit.toString(), color = p.text, fontSize = 24.sp, fontWeight = FontWeight.Medium, lineHeight = 25.sp)
-                                        if (letters.isNotEmpty()) Text(letters, color = p.secondary, fontSize = 8.sp, letterSpacing = 1.4.sp, lineHeight = 10.sp)
+                                        Text(if (banglaDigits) toBanglaDigits(digit.toString()) else digit.toString(), color = if (lightTheme) Color(0xFF26343D) else p.text, fontSize = 24.sp, fontWeight = FontWeight.Medium, lineHeight = 25.sp)
+                                        if (letters.isNotEmpty()) Text(letters, color = if (lightTheme) Color(0xFF52616A) else p.secondary, fontSize = 8.sp, letterSpacing = 1.4.sp, lineHeight = 10.sp)
                                     }
                                 }
                             }
@@ -379,8 +388,20 @@ fun AimCallScreenModern(
                         }
                         TextButton(onClick = onExportCallHistory) { Text("EXPORT", color = p.accent) }
                     }
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = { search = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Search name or number") },
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        singleLine = true,
+                        colors = dialFieldColors(p)
+                    )
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        items(callHistory) { entry ->
+                        items(callHistory.filter { entry ->
+                            val displayName = contacts.firstOrNull { normalizeDial(it.number) == normalizeDial(entry.address.substringAfter(":").substringBefore("@")) }?.name ?: entry.address
+                            displayName.contains(search, ignoreCase = true) || entry.address.contains(search, ignoreCase = true)
+                        }) { entry ->
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(p.surface).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(contacts.firstOrNull { normalizeDial(it.number) == normalizeDial(entry.address.substringAfter(":").substringBefore("@")) }?.name ?: entry.address, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
