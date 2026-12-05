@@ -72,7 +72,7 @@ fun AimCallScreenModern(
     onClearCallHistory: () -> Unit, onDeleteCallHistoryEntry: (Int) -> Unit,
     onSelectAudioEndpoint: (String) -> Unit, onToggleMute: () -> Unit, onToggleSpeaker: () -> Unit, onCall: (String) -> Unit,
     onAnswer: () -> Unit, onHangUp: () -> Unit, onToggleHold: () -> Unit, onSendDtmf: (Char) -> Unit,
-    onRegister: (String, String, String, Int, Boolean, Boolean) -> Unit, onReconnectAccount: () -> Unit,
+    onRegister: (String, String, String, Int, Boolean, Boolean, Boolean, Boolean, String) -> Unit, onReconnectAccount: () -> Unit,
     onDisconnect: () -> Unit, onForgetAccount: () -> Unit
 ) {
     val context = LocalContext.current
@@ -85,6 +85,10 @@ fun AimCallScreenModern(
     var server by rememberSaveable { mutableStateOf("") }
     var tlsEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_security", Context.MODE_PRIVATE).getBoolean("tls", false)) }
     var srtpEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_security", Context.MODE_PRIVATE).getBoolean("srtp", false)) }
+    var stunEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_network", Context.MODE_PRIVATE).getBoolean("stun", false)) }
+    var iceEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_network", Context.MODE_PRIVATE).getBoolean("ice", false)) }
+    var stunServer by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_network", Context.MODE_PRIVATE).getString("stun_server", "") ?: "") }
+    var savedAccounts by remember { mutableStateOf(SecureSipAccountStore(context).loadAll()) }
     var pushEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_push", Context.MODE_PRIVATE).getBoolean("enabled", false)) }
     var port by rememberSaveable { mutableStateOf("5060") }
     var showFields by rememberSaveable { mutableStateOf(true) }
@@ -372,7 +376,37 @@ fun AimCallScreenModern(
                                         context.getSharedPreferences("aimcall_security", Context.MODE_PRIVATE).edit().putBoolean("srtp", it).apply()
                                     })
                                 }
-                                Button(onClick = { port.toIntOrNull()?.let { onRegister(username.trim(), password, server.trim(), it, tlsEnabled, srtpEnabled) } }, enabled = !connected && username.isNotBlank() && password.isNotBlank() && server.isNotBlank() && (port.toIntOrNull()?.let { it in 1..65535 } == true), modifier = Modifier.fillMaxWidth()) { Text("Connect account") }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("STUN / ICE", color = p.text, fontWeight = FontWeight.SemiBold)
+                                        Text("Optional NAT traversal. Use the STUN server supplied by your provider.", color = p.secondary, fontSize = 10.sp)
+                                    }
+                                }
+                                OutlinedTextField(stunServer, { stunServer = it; context.getSharedPreferences("aimcall_network", Context.MODE_PRIVATE).edit().putString("stun_server", it).apply() }, label = { Text("STUN server (e.g. stun.example.com:3478)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, colors = dialFieldColors(p))
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Enable STUN", color = p.text, modifier = Modifier.weight(1f))
+                                    Switch(stunEnabled, { stunEnabled = it; context.getSharedPreferences("aimcall_network", Context.MODE_PRIVATE).edit().putBoolean("stun", it).apply() })
+                                }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Enable ICE", color = p.text, modifier = Modifier.weight(1f))
+                                    Switch(iceEnabled, { iceEnabled = it; context.getSharedPreferences("aimcall_network", Context.MODE_PRIVATE).edit().putBoolean("ice", it).apply() })
+                                }
+                                Button(onClick = { port.toIntOrNull()?.let { onRegister(username.trim(), password, server.trim(), it, tlsEnabled, srtpEnabled, stunEnabled, iceEnabled, stunServer.trim()) } }, enabled = !connected && username.isNotBlank() && password.isNotBlank() && server.isNotBlank() && (port.toIntOrNull()?.let { it in 1..65535 } == true), modifier = Modifier.fillMaxWidth()) { Text("Connect / Save account") }
+                            }
+                            savedAccounts = remember(registrationStatus) { SecureSipAccountStore(context).loadAll() }
+                            if (savedAccounts.isNotEmpty()) {
+                                Text("SAVED SIP ACCOUNTS", color = p.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                savedAccounts.forEach { saved ->
+                                    OutlinedButton(
+                                        onClick = {
+                                            username = saved.username; password = saved.password; server = saved.domain; port = saved.port.toString()
+                                            tlsEnabled = saved.tlsEnabled; srtpEnabled = saved.srtpEnabled; stunEnabled = saved.stunEnabled
+                                            iceEnabled = saved.iceEnabled; stunServer = saved.stunServer
+                                            if (!active) onRegister(saved.username, saved.password, saved.domain, saved.port, saved.tlsEnabled, saved.srtpEnabled, saved.stunEnabled, saved.iceEnabled, saved.stunServer)
+                                        },
+                                        enabled = !active, modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Use ${saved.username}@${saved.domain}") }
+                                }
                             }
                             OutlinedButton(onClick = onReconnectAccount, enabled = !active, modifier = Modifier.fillMaxWidth()) { Text("Reconnect saved account") }
                             OutlinedButton(onClick = onDisconnect, enabled = connected && !active, modifier = Modifier.fillMaxWidth()) { Text("Disconnect account") }
