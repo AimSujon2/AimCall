@@ -179,11 +179,7 @@ class SipService : Service() {
             applicationContext,
             onAnswerRequested = { runCatching { sipEngine.answerCall(telecomManagedAudio = true) } },
             onDisconnectRequested = { terminateAndFinishCall("Call ended") },
-            onCallAdded = { startCallForeground(); Unit },
-            onAudioEndpointsChanged = { _, _ ->
-                // Telecom endpoint events are not used for media routing.
-                mainHandler.post { audioEndpointsCallback?.invoke(emptyList(), null) }
-            }
+            onCallAdded = { startCallForeground(); Unit }
         )
         // Restore the last account only after the SIP engine and callbacks are ready.
         sipAccountStore.load()?.let { account ->
