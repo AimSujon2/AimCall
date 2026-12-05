@@ -30,4 +30,17 @@
     <string name="calling">কল করা হচ্ছে…</string>
     <string name="call_controls">কল নিয়ন্ত্রণ</string>
     <string name="font_note">পরিষ্কার বাংলা লেখার জন্য ডিভাইসের Noto Sans Bengali ফন্ট ব্যবহার করা হবে।</string>
+    <string name="answer">কল রিসিভ</string>
+    <string name="on_hold">হোল্ডে</string>
+    <string name="call_connected">কল সংযুক্ত</string>
+    <string name="sip_audio_call">AimCall SIP অডিও কল</string>
+    <string name="audio_route">অডিও রুট</string>
+    <string name="select">নির্বাচন</string>
+    <string name="call">কল</string>
+    <string name="contacts">কন্টাক্ট</string>
+    <string name="recents">সাম্প্রতিক</string>
+    <string name="recordings">রেকর্ডিং</string>
+    <string name="show_duration">সময়কাল</string>
+    <string name="settings_subtitle">AimCall নিজের পছন্দমতো সাজান</string>
+    <string name="call_ended">কল শেষ</string>
 </resources>
