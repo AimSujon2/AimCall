@@ -287,7 +287,7 @@ internal fun DialerPad(
             matchingContacts.forEach { contact ->
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(CircleShape).combinedClickable(
-                        onClick = { number = contact.number; if (isRegistered && !activeCall) onCall(cleanDialString(contact.number)) },
+                        onClick = { number = contact.number },
                         onLongClick = { number = contact.number; haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
                     ).padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
