@@ -322,7 +322,7 @@ fun AimCallScreenModern(
                     }
                     Spacer(Modifier.height(12.dp))
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                        val keySize = minOf(84.dp, (maxWidth - 32.dp) / 3)
+                        val keySize = maxOf(48.dp, minOf(84.dp, (maxWidth - 32.dp) / 3, (maxHeight - 112.dp) / 4))
                         Column(
                             Modifier.fillMaxWidth().align(Alignment.Center).padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
