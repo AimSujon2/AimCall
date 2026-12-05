@@ -246,7 +246,7 @@ internal fun DialerPad(
             BoxWithConstraints(modifier = Modifier.weight(1f).height(54.dp), contentAlignment = Alignment.Center) {
                 Text(
                     text = displayNumber.ifBlank { "Enter phone number" },
-                    color = if (displayNumber.isBlank()) dialerMuted else dialerText,
+                    color = if (displayNumber.isBlank()) Color(0xFF91A2B8) else Color(0xFFF4F7FB),
                     fontSize = if (displayNumber.isBlank()) 18.sp else (maxWidth.value / displayNumber.length.coerceAtLeast(1) * 1.65f).coerceIn(12f, 28f).sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -287,7 +287,7 @@ internal fun DialerPad(
             Text(if (number.isBlank()) "CONTACTS" else "MATCHING CONTACTS", color = dialerMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             matchingContacts.forEach { contact ->
                 Row(
-                    modifier = Modifier.fillMaxWidth().clip(CircleShape).combinedClickable(
+                    modifier = Modifier.fillMaxWidth().background(dialerKeySurface.copy(alpha = 0.88f)).clip(CircleShape).combinedClickable(
                         onClick = { number = contact.number },
                         onLongClick = { number = contact.number; haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
                     ).padding(horizontal = 10.dp, vertical = 7.dp),
@@ -400,8 +400,8 @@ internal fun DialerPad(
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
-                Text("বাংলা সংখ্যা", color = dialerText, fontSize = 12.sp)
-                Text("Show digits in Bengali numerals", color = dialerMuted, fontSize = 10.sp)
+                Text("বাংলা সংখ্যা", color = Color(0xFFF4F7FB), fontSize = 12.sp)
+                Text("Show digits in Bengali numerals", color = Color(0xFF91A2B8), fontSize = 10.sp)
             }
             Switch(checked = showBengaliDigits, onCheckedChange = {
                 showBengaliDigits = it
@@ -410,8 +410,8 @@ internal fun DialerPad(
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
-                Text("Keypad tones", color = dialerText, fontSize = 12.sp)
-                Text("Play a soft tone when a key is pressed", color = dialerMuted, fontSize = 10.sp)
+                Text("Keypad tones", color = Color(0xFFF4F7FB), fontSize = 12.sp)
+                Text("Play a soft tone when a key is pressed", color = Color(0xFF91A2B8), fontSize = 10.sp)
             }
             Switch(checked = keypadTones, onCheckedChange = {
                 keypadTones = it
