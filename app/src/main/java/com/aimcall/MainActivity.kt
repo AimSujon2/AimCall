@@ -5,6 +5,9 @@ import android.content.ComponentName
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.Configuration
+import android.net.Uri
+import java.util.Locale
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
@@ -66,7 +69,6 @@ import org.linphone.core.Call
 import org.linphone.core.RegistrationState
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 private val Background = Color(0xFF080F1B)
 private val SurfaceColor = Color(0xFF111D2D)
@@ -78,6 +80,13 @@ private val Danger = Color(0xFFFF647C)
 private val Warning = Color(0xFFFFC66D)
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        val language = newBase.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).getString("language", "en") ?: "en"
+        val configuration = Configuration(newBase.resources.configuration)
+        configuration.setLocale(Locale.forLanguageTag(language))
+        super.attachBaseContext(newBase.createConfigurationContext(configuration))
+    }
+
     private var sipService: SipService? = null
     private var serviceBound = false
     private var callStatus by mutableStateOf("IDLE")
@@ -370,6 +379,7 @@ class MainActivity : ComponentActivity() {
                             registrationMessage = error.message ?: "Could not disconnect SIP account"
                         }
                     },
+                    onSetRingtone = { path -> runCatching { sipService?.setCustomRingtone(path) } },
                     onForgetAccount = {
                         try {
                             checkNotNull(sipService) { "SIP service is starting" }.forgetAccount()

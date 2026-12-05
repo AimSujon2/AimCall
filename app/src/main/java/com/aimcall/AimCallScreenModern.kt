@@ -10,6 +10,12 @@ import android.media.MediaPlayer
 import java.io.File
 import androidx.core.content.FileProvider
 import android.media.ToneGenerator
+import android.media.RingtoneManager
+import android.os.PowerManager
+import android.media.AudioDeviceInfo
+import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
+import androidx.compose.ui.res.stringResource
+import java.io.FileOutputStream
 import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -76,7 +82,7 @@ fun AimCallScreenModern(
     onSelectAudioEndpoint: (String) -> Unit, onToggleMute: () -> Unit, onToggleSpeaker: () -> Unit, onCall: (String) -> Unit,
     onAnswer: () -> Unit, onHangUp: () -> Unit, onToggleHold: () -> Unit, onSendDtmf: (Char) -> Unit,
     onRegister: (String, String, String, Int, Boolean, Boolean, Boolean, Boolean, String) -> Unit, onReconnectAccount: () -> Unit,
-    onDisconnect: () -> Unit, onForgetAccount: () -> Unit
+    onDisconnect: () -> Unit, onForgetAccount: () -> Unit, onSetRingtone: (String?) -> Unit
 ) {
     val context = LocalContext.current
     var tab by rememberSaveable { mutableStateOf("dial") }
@@ -99,21 +105,60 @@ fun AimCallScreenModern(
     var iceEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_network", Context.MODE_PRIVATE).getBoolean("ice", false)) }
     var stunServer by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_network", Context.MODE_PRIVATE).getString("stun_server", "") ?: "") }
     var savedAccounts by remember { mutableStateOf(SecureSipAccountStore(context).loadAll()) }
-    var pushEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_push", Context.MODE_PRIVATE).getBoolean("enabled", false)) }
     var port by rememberSaveable { mutableStateOf("5060") }
     var showFields by rememberSaveable { mutableStateOf(true) }
     var forgetConfirm by remember { mutableStateOf(false) }
     var clearConfirm by remember { mutableStateOf(false) }
-    var lightTheme by rememberSaveable { mutableStateOf(true) }
+    var lightTheme by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).getBoolean("light_theme", true)) }
+    var languageCode by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).getString("language", "en") ?: "en") }
+    var banglaDigits by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).getBoolean("bangla_digits", false)) }
+    var ringtonePath by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).getString("ringtone_path", "") ?: "") }
+    var ringtoneLabel by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).getString("ringtone_label", "System default") ?: "System default") }
     var elapsed by remember { mutableIntStateOf(0) }
     var callNote by rememberSaveable { mutableStateOf(currentCallNote) }
     LaunchedEffect(currentCallNote) { callNote = currentCallNote }
     LaunchedEffect(registrationStatus) { savedAccounts = SecureSipAccountStore(context).loadAll() }
     var showCallKeypad by rememberSaveable { mutableStateOf(false) }
     val p = if (lightTheme) LightDial else DarkDial
+    val inCall = callStatus == Call.State.StreamsRunning.name
+    DisposableEffect(inCall, isSpeakerOn) {
+        val power = context.getSystemService(PowerManager::class.java)
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val externalOutput = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { device ->
+            device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                device.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || device.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                device.type == AudioDeviceInfo.TYPE_USB_HEADSET || device.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                device.type == AudioDeviceInfo.TYPE_HEARING_AID || device.type == AudioDeviceInfo.TYPE_USB_DEVICE || device.type == AudioDeviceInfo.TYPE_LINE_ANALOG
+        }
+        val proximity = if (inCall && !isSpeakerOn && !externalOutput && power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
+            runCatching { power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "AimCall:Proximity").apply { setReferenceCounted(false); acquire() } }.getOrNull()
+        } else null
+        onDispose { runCatching { if (proximity?.isHeld == true) proximity.release() } }
+    }
+    val ringtonePicker = rememberLauncherForActivityResult(StartActivityForResult()) { result ->
+        val uri = result.data?.data
+        if (result.resultCode == android.app.Activity.RESULT_OK && uri != null) {
+            runCatching {
+                val dir = File(context.filesDir, "ringtones").apply { mkdirs() }
+                val target = File(dir, "incoming_custom.wav")
+                context.contentResolver.openInputStream(uri).use { input ->
+                    require(input != null) { "Cannot read selected ringtone" }
+                    FileOutputStream(target).use { output -> input.copyTo(output) }
+                }
+                val wavHeader = target.inputStream().use { input -> ByteArray(44).also { require(input.read(it) == 44) { "WAV file is incomplete" } } }
+                val isRiffWave = String(wavHeader, 0, 4, Charsets.US_ASCII) == "RIFF" && String(wavHeader, 8, 4, Charsets.US_ASCII) == "WAVE"
+                val pcmFormat = (wavHeader[20].toInt() and 0xff) or ((wavHeader[21].toInt() and 0xff) shl 8)
+                val bitsPerSample = (wavHeader[34].toInt() and 0xff) or ((wavHeader[35].toInt() and 0xff) shl 8)
+                require(isRiffWave && pcmFormat == 1 && bitsPerSample == 16) { "Linphone requires 16-bit PCM WAV for a custom ringtone. Choose a 16-bit PCM WAV file." }
+                ringtonePath = target.absolutePath
+                ringtoneLabel = uri.lastPathSegment ?: "Custom WAV"
+                context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putString("ringtone_path", ringtonePath).putString("ringtone_label", ringtoneLabel).apply()
+                onSetRingtone(ringtonePath)
+            }.onFailure { android.widget.Toast.makeText(context, it.message ?: "Could not set ringtone", android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
     val connected = registrationStatus == RegistrationState.Ok.name
     val active = callStatus !in listOf("IDLE", Call.State.End.name, Call.State.Released.name, Call.State.Error.name)
-    val inCall = callStatus == Call.State.StreamsRunning.name
     val tone = remember { runCatching { ToneGenerator(AudioManager.STREAM_DTMF, 72) }.getOrNull() }
     DisposableEffect(tone) { onDispose { tone?.release() } }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -167,10 +212,10 @@ fun AimCallScreenModern(
                 }
                 Surface(shape = RoundedCornerShape(30.dp), color = p.surface, tonalElevation = 1.dp) {
                     Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { lightTheme = true }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { lightTheme = true; context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putBoolean("light_theme", true).apply() }, modifier = Modifier.size(36.dp)) {
                             Icon(Icons.Default.LightMode, "Light theme", tint = if (lightTheme) p.accent else p.secondary)
                         }
-                        IconButton(onClick = { lightTheme = false }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { lightTheme = false; context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putBoolean("light_theme", false).apply() }, modifier = Modifier.size(36.dp)) {
                             Icon(Icons.Default.DarkMode, "Dark theme", tint = if (!lightTheme) p.accent else p.secondary)
                         }
                     }
@@ -207,7 +252,7 @@ fun AimCallScreenModern(
                     InCallPanel(
                         p = p, inCall = inCall, incoming = callStatus == Call.State.IncomingReceived.name,
                         elapsed = elapsed, isMuted = isMuted, isSpeakerOn = isSpeakerOn, isHeld = isHeld,
-                        isRecording = isRecording, recordingFilePath = recordingFilePath, onToggleRecording = onToggleRecording,
+                        isRecording = isRecording, recordingFilePath = recordingFilePath, onToggleRecording = onToggleRecording, banglaDigits = banglaDigits,
                         showKeypad = showCallKeypad, note = callNote,
                         audioEndpoints = audioEndpoints, currentAudioEndpointId = currentAudioEndpointId,
                         onAnswer = onAnswer, onHangUp = onHangUp, onToggleMute = onToggleMute, onToggleSpeaker = onToggleSpeaker,
@@ -227,7 +272,7 @@ fun AimCallScreenModern(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text(if (number.isBlank()) "Who do you want to call?" else number, color = if (number.isBlank()) p.secondary else p.text, fontSize = if (number.length > 15) 22.sp else 28.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                                Text(if (number.isBlank()) "Who do you want to call?" else if (banglaDigits) toBanglaDigits(number) else number, color = if (number.isBlank()) p.secondary else p.text, fontSize = if (number.length > 15) 22.sp else 28.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                                 Text(if (number.isBlank()) "Enter a number or search your contacts" else "Phone number", color = p.secondary, fontSize = 10.sp)
                             }
                             if (number.isNotEmpty()) {
@@ -275,20 +320,35 @@ fun AimCallScreenModern(
                             }
                         }
                     }
-                    Spacer(Modifier.weight(1f, fill = true))
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 26.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Spacer(Modifier.height(12.dp))
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                        val keySize = maxOf(48.dp, minOf(84.dp, (maxWidth - 32.dp) / 3, (maxHeight - 112.dp) / 4))
+                        Column(
+                            Modifier.fillMaxWidth().align(Alignment.Center).padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
                         listOf("123", "456", "789", "*0#").forEach { row ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)) {
                                 row.forEach { digit ->
                                     val letters = when (digit) { '2' -> "ABC"; '3' -> "DEF"; '4' -> "GHI"; '5' -> "JKL"; '6' -> "MNO"; '7' -> "PQRS"; '8' -> "TUV"; '9' -> "WXYZ"; '0' -> "+"; else -> "" }
+                                    val keyTint = if (lightTheme) {
+                                        when (digit) {
+                                            '1', '4' -> Color(0xFFD8EFE5)
+                                            '2', '5', '8' -> Color(0xFFD7E8F7)
+                                            '3', '6' -> Color(0xFFE6DFF5)
+                                            '7', '*' -> Color(0xFFF5EBD6)
+                                            else -> Color(0xFFF5E2E2)
+                                        }
+                                    } else p.raised
                                     Column(
-                                        Modifier.weight(1f).height(58.dp).clip(RoundedCornerShape(19.dp))
-                                            .background(Brush.verticalGradient(listOf(p.surface, p.raised)))
+                                        Modifier.size(keySize).clip(CircleShape)
+                                            .background(keyTint)
                                             .clickable { pressKey(digit) },
                                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
                                     ) {
-                                        Text(digit.toString(), color = p.text, fontSize = 24.sp, fontWeight = FontWeight.Medium, lineHeight = 25.sp)
-                                        if (letters.isNotEmpty()) Text(letters, color = p.secondary, fontSize = 8.sp, letterSpacing = 1.4.sp, lineHeight = 10.sp)
+                                        Text(if (banglaDigits) toBanglaDigits(digit.toString()) else digit.toString(), color = if (lightTheme) Color(0xFF26343D) else p.text, fontSize = 24.sp, fontWeight = FontWeight.Medium, lineHeight = 25.sp)
+                                        if (letters.isNotEmpty()) Text(letters, color = if (lightTheme) Color(0xFF52616A) else p.secondary, fontSize = 8.sp, letterSpacing = 1.4.sp, lineHeight = 10.sp)
                                     }
                                 }
                             }
@@ -296,7 +356,7 @@ fun AimCallScreenModern(
                         Row(Modifier.fillMaxWidth().padding(top = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                             Spacer(Modifier.weight(1f))
                             Box(
-                                Modifier.size(58.dp).clip(CircleShape)
+                                Modifier.size(minOf(72.dp, keySize)).clip(CircleShape)
                                     .background(Brush.linearGradient(listOf(Color(0xFF28B99B), Color(0xFF087C6A))))
                                     .clickable(enabled = if (inCall) true else connected && number.isNotBlank() && !active) {
                                         if (inCall) onHangUp() else onCall(toE164Bangladesh(number.trim()))
@@ -305,22 +365,70 @@ fun AimCallScreenModern(
                             ) { Icon(if (inCall) Icons.Default.CallEnd else Icons.Default.Call, if (inCall) "End call" else "Call", tint = Color.White, modifier = Modifier.size(26.dp)) }
                             Spacer(Modifier.weight(1f))
                         }
+                        }
                     }
                 }
-                "contacts" -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)) {
-                    Text("Contacts", color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                    Text("People saved on this phone", color = p.secondary, fontSize = 12.sp)
-                    FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = !favoritesOnly }, label = { Text(if (favoritesOnly) "Favorites" else "Show favorites") }, leadingIcon = { Icon(Icons.Default.Star, null) })
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search name or number") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, colors = dialFieldColors(p))
+                "contacts" -> {
                     val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
-                    if (!allowed) {
-                        Text("Contacts permission lets AimCall read names and phone numbers from this device to show caller names and let you dial saved contacts. Your contacts are not uploaded.", color = p.secondary, modifier = Modifier.padding(12.dp))
-                        Button(onClick = { showContactsRationale = true }) { Text("Allow contacts") }
-                    } else {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            items(contacts.filter { (it.name.contains(search, true) || it.number.contains(search)) && (!favoritesOnly || favoriteNumbers.contains(normalizeDial(it.number))) }, key = { it.number }) { person ->
-                                ContactRow(person, p, isFavorite = favoriteNumbers.contains(normalizeDial(person.number)), onToggleFavorite = { val key = normalizeDial(person.number); favoriteNumbers = if (favoriteNumbers.contains(key)) favoriteNumbers - key else favoriteNumbers + key; context.getSharedPreferences("aimcall_favorites", Context.MODE_PRIVATE).edit().putStringSet("numbers", favoriteNumbers).apply() }, onPick = { number = person.number; tab = "dial" }, onCall = { if (connected && !active) onCall(toE164Bangladesh(person.number)) else { number = person.number; tab = "dial" } })
+                    val filteredContacts = contacts.filter { (it.name.contains(search, true) || it.number.contains(search, true)) && (!favoritesOnly || favoriteNumbers.contains(normalizeDial(it.number))) }
+                        .sortedBy { it.name.lowercase(Locale.ROOT) }
+                    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Contacts", color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                                Text(if (allowed) "${filteredContacts.size} contacts on this device" else "Your phone contacts", color = p.secondary, fontSize = 12.sp)
+                            }
+                            Surface(shape = CircleShape, color = p.accentSoft) {
+                                Icon(Icons.Default.Contacts, null, tint = p.accent, modifier = Modifier.padding(11.dp).size(22.dp))
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = search, onValueChange = { search = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("Search contacts") },
+                            leadingIcon = { Icon(Icons.Default.Search, null) },
+                            singleLine = true, shape = RoundedCornerShape(24.dp), colors = dialFieldColors(p)
+                        )
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FilterChip(selected = !favoritesOnly, onClick = { favoritesOnly = false }, label = { Text("All") })
+                            Spacer(Modifier.width(7.dp))
+                            FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = true }, label = { Text("Favorites") }, leadingIcon = { Icon(Icons.Default.Star, null) })
+                        }
+                        if (!allowed) {
+                            Surface(shape = RoundedCornerShape(22.dp), color = p.surface, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                    Icon(Icons.Default.Contacts, null, tint = p.accent, modifier = Modifier.size(30.dp))
+                                    Text("Allow contacts access", color = p.text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                    Text("AimCall reads names and phone numbers locally to show caller names and let you dial saved contacts. Your contacts are not uploaded.", color = p.secondary, fontSize = 12.sp)
+                                    Button(onClick = { showContactsRationale = true }, colors = ButtonDefaults.buttonColors(containerColor = p.accent)) { Text("Allow contacts") }
+                                }
+                            }
+                        } else {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                if (filteredContacts.isEmpty()) {
+                                    item {
+                                        Text(if (search.isBlank()) "No contacts found." else "No matching contacts.", color = p.secondary, modifier = Modifier.padding(16.dp))
+                                    }
+                                }
+                                filteredContacts.groupBy { it.name.firstOrNull()?.uppercaseChar()?.toString() ?: "#" }.toSortedMap().forEach { (letter, group) ->
+                                    item(key = "contact_header_$letter") {
+                                        Text(letter, color = p.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 5.dp, top = 9.dp, bottom = 2.dp))
+                                    }
+                                    items(group, key = { it.number }) { person ->
+                                        ContactRow(
+                                            person, p,
+                                            isFavorite = favoriteNumbers.contains(normalizeDial(person.number)),
+                                            onToggleFavorite = {
+                                                val key = normalizeDial(person.number)
+                                                favoriteNumbers = if (favoriteNumbers.contains(key)) favoriteNumbers - key else favoriteNumbers + key
+                                                context.getSharedPreferences("aimcall_favorites", Context.MODE_PRIVATE).edit().putStringSet("numbers", favoriteNumbers).apply()
+                                            },
+                                            onPick = { number = person.number; tab = "dial" },
+                                            onCall = { if (connected && !active) onCall(toE164Bangladesh(person.number)) else { number = person.number; tab = "dial" } }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -334,8 +442,20 @@ fun AimCallScreenModern(
                         }
                         TextButton(onClick = onExportCallHistory) { Text("EXPORT", color = p.accent) }
                     }
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = { search = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Search name or number") },
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        singleLine = true,
+                        colors = dialFieldColors(p)
+                    )
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        items(callHistory) { entry ->
+                        items(callHistory.filter { entry ->
+                            val displayName = contacts.firstOrNull { normalizeDial(it.number) == normalizeDial(entry.address.substringAfter(":").substringBefore("@")) }?.name ?: entry.address
+                            displayName.contains(search, ignoreCase = true) || entry.address.contains(search, ignoreCase = true)
+                        }) { entry ->
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(p.surface).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(contacts.firstOrNull { normalizeDial(it.number) == normalizeDial(entry.address.substringAfter(":").substringBefore("@")) }?.name ?: entry.address, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -349,14 +469,60 @@ fun AimCallScreenModern(
                     }
                 }
                 else -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Settings", color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                    Text("Make AimCall feel right for you", color = p.secondary, fontSize = 12.sp)
-                    Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings), color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.settings_subtitle), color = p.secondary, fontSize = 12.sp)
+                        }
+                        Surface(shape = CircleShape, color = p.accentSoft) {
+                            Icon(Icons.Default.Settings, null, tint = p.accent, modifier = Modifier.padding(11.dp).size(22.dp))
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(22.dp), color = p.surface, tonalElevation = 1.dp) {
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) { Text("Appearance", color = p.text, fontWeight = FontWeight.SemiBold); Text("Choose your preferred theme", color = p.secondary, fontSize = 11.sp) }
-                            FilterChip(selected = lightTheme, onClick = { lightTheme = true }, label = { Text("Light") }, leadingIcon = { Icon(Icons.Default.LightMode, null) })
+                            FilterChip(selected = lightTheme, onClick = { lightTheme = true; context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putBoolean("light_theme", true).apply() }, label = { Text("Light") }, leadingIcon = { Icon(Icons.Default.LightMode, null) })
                             Spacer(Modifier.width(5.dp))
-                            FilterChip(selected = !lightTheme, onClick = { lightTheme = false }, label = { Text("Dark") }, leadingIcon = { Icon(Icons.Default.DarkMode, null) })
+                            FilterChip(selected = !lightTheme, onClick = { lightTheme = false; context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putBoolean("light_theme", false).apply() }, label = { Text("Dark") }, leadingIcon = { Icon(Icons.Default.DarkMode, null) })
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(stringResource(R.string.language), color = p.text, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(selected = languageCode == "en", onClick = {
+                                    languageCode = "en"
+                                    context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putString("language", "en").apply()
+                                    (context as? android.app.Activity)?.recreate()
+                                }, label = { Text(stringResource(R.string.language_english)) })
+                                FilterChip(selected = languageCode == "bn", onClick = {
+                                    languageCode = "bn"
+                                    context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putString("language", "bn").apply()
+                                    (context as? android.app.Activity)?.recreate()
+                                }, label = { Text(stringResource(R.string.language_bangla)) })
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(stringResource(R.string.bangla_digits), color = p.text, modifier = Modifier.weight(1f))
+                                Switch(banglaDigits, { banglaDigits = it; context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putBoolean("bangla_digits", it).apply() })
+                            }
+                            Text(stringResource(R.string.font_note), color = p.secondary, fontSize = 10.sp)
+                            Divider(color = p.outline)
+                            Text(stringResource(R.string.ringtone), color = p.text, fontWeight = FontWeight.SemiBold)
+                            Text(ringtoneLabel, color = p.secondary, fontSize = 11.sp)
+                            OutlinedButton(onClick = {
+                                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE)
+                                    type = "audio/*"
+                                }
+                                ringtonePicker.launch(intent)
+                            }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.choose_ringtone)) }
+                            Text("Select a 16-bit PCM WAV file. Other audio formats are not supported by Linphone.", color = p.secondary, fontSize = 10.sp)
+                            OutlinedButton(onClick = {
+                                ringtonePath = ""
+                                ringtoneLabel = context.getString(R.string.default_ringtone)
+                                context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().remove("ringtone_path").putString("ringtone_label", ringtoneLabel).apply()
+                                onSetRingtone(null)
+                            }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.default_ringtone)) }
                         }
                     }
                     Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
@@ -445,22 +611,6 @@ fun AimCallScreenModern(
                         }
                     }
                     Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("INCOMING CALL PUSH", color = p.accent, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("FCM push integration", color = p.text, fontWeight = FontWeight.SemiBold)
-                                    Text("Off by default. Requires Firebase configuration and a SIP-provider push gateway.", color = p.secondary, fontSize = 10.sp)
-                                }
-                                Switch(checked = pushEnabled, onCheckedChange = {
-                                    pushEnabled = it
-                                    context.getSharedPreferences("aimcall_push", Context.MODE_PRIVATE).edit().putBoolean("enabled", it).apply()
-                                })
-                            }
-                            if (pushEnabled) Text("Push token is kept on this device only. No token is sent to a server until a provider gateway is configured.", color = p.secondary, fontSize = 10.sp)
-                        }
-                    }
-                    Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text("PRIVACY & DATA", color = p.accent, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
                             Text("Account credentials, notes and call history are stored locally. SIP signalling and call audio are sent to your configured provider.", color = p.secondary, fontSize = 12.sp)
@@ -486,10 +636,10 @@ fun AimCallScreenModern(
                 horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically
             ) {
                 DialNav("dial", "Keypad", Icons.Default.Dialpad, tab, p) { tab = it }
-                DialNav("contacts", "Contacts", Icons.Default.Contacts, tab, p) { tab = it }
-                DialNav("recents", "Recents", Icons.Default.History, tab, p) { tab = it }
-                DialNav("recordings", "Recordings", Icons.Default.LibraryMusic, tab, p) { tab = it }
-                DialNav("settings", "Settings", Icons.Default.Settings, tab, p) { tab = it }
+                DialNav("contacts", stringResource(R.string.contacts), Icons.Default.Contacts, tab, p) { tab = it }
+                DialNav("recents", stringResource(R.string.recents), Icons.Default.History, tab, p) { tab = it }
+                DialNav("recordings", stringResource(R.string.recordings), Icons.Default.LibraryMusic, tab, p) { tab = it }
+                DialNav("settings", stringResource(R.string.settings), Icons.Default.Settings, tab, p) { tab = it }
             }
         }
     }
@@ -513,58 +663,77 @@ fun AimCallScreenModern(
 private fun InCallPanel(
     p: DialPalette, inCall: Boolean, incoming: Boolean, elapsed: Int,
     isMuted: Boolean, isSpeakerOn: Boolean, isHeld: Boolean, isRecording: Boolean, recordingFilePath: String,
-    onToggleRecording: () -> Unit, showKeypad: Boolean, note: String,
+    onToggleRecording: () -> Unit, banglaDigits: Boolean, showKeypad: Boolean, note: String,
     audioEndpoints: List<com.aimcall.telecom.AudioEndpoint>, currentAudioEndpointId: String?,
     onAnswer: () -> Unit, onHangUp: () -> Unit, onToggleMute: () -> Unit, onToggleSpeaker: () -> Unit,
     onToggleHold: () -> Unit, onToggleKeypad: () -> Unit, onDigit: (Char) -> Unit,
     onNoteChange: (String) -> Unit, onSelectAudioEndpoint: (String) -> Unit
 ) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 18.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .background(if (p === LightDial) Brush.verticalGradient(listOf(Color(0xFFE2F4EA), Color(0xFFECE8F6))) else Brush.verticalGradient(listOf(p.background, p.surface)))
+            .padding(horizontal = 20.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Box(Modifier.size(86.dp).clip(CircleShape).background(p.accentSoft), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Person, null, tint = p.accent, modifier = Modifier.size(42.dp))
+        Box(Modifier.size(88.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.78f)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Person, null, tint = p.accent, modifier = Modifier.size(46.dp))
         }
-        Text(if (incoming) "Incoming call" else if (isHeld) "On hold" else if (inCall) "Connected" else "Calling…",
-            color = p.text, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Text(if (inCall) showDuration(elapsed) else "AimCall SIP audio call", color = p.secondary, fontSize = 14.sp)
+        Text(
+            if (incoming) stringResource(R.string.incoming_call) else if (isHeld) stringResource(R.string.on_hold) else if (inCall) stringResource(R.string.call_connected) else stringResource(R.string.calling),
+            color = p.text, fontSize = 22.sp, fontWeight = FontWeight.Bold
+        )
+        Surface(shape = RoundedCornerShape(20.dp), color = Color.White.copy(alpha = 0.62f)) {
+            Text(
+                if (inCall) showDuration(elapsed, banglaDigits) else stringResource(R.string.sip_audio_call),
+                color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp)
+            )
+        }
         if (incoming) {
-            Button(onClick = onAnswer, colors = ButtonDefaults.buttonColors(containerColor = p.accent)) {
-                Icon(Icons.Default.Call, null); Spacer(Modifier.width(8.dp)); Text("Answer")
+            Button(onClick = onAnswer, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(20.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E8E5A))) {
+                Icon(Icons.Default.Call, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.answer))
             }
         } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CallControlTile("Mute", if (isMuted) Icons.Default.MicOff else Icons.Default.Mic, isMuted, p, onToggleMute, Modifier.weight(1f))
-                CallControlTile("Speaker", Icons.Default.VolumeUp, isSpeakerOn, p, onToggleSpeaker, Modifier.weight(1f))
-                CallControlTile(if (isHeld) "Resume" else "Hold", Icons.Default.Pause, isHeld, p, onToggleHold, Modifier.weight(1f))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CallControlTile("Keypad", Icons.Default.Dialpad, showKeypad, p, onToggleKeypad, Modifier.weight(1f))
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(p.surface).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.VolumeUp, null, tint = p.accent)
-                    Text("Audio route", color = p.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    if (audioEndpoints.isNotEmpty()) {
-                        var expanded by remember { mutableStateOf(false) }
-                        Box {
-                            TextButton(onClick = { expanded = true }) { Text(audioEndpoints.firstOrNull { it.id == currentAudioEndpointId }?.name ?: "Select", color = p.accent, maxLines = 1) }
-                            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                audioEndpoints.forEach { endpoint ->
-                                    DropdownMenuItem(text = { Text(endpoint.name) }, onClick = { onSelectAudioEndpoint(endpoint.id); expanded = false })
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CallControlTile(stringResource(if (isMuted) R.string.unmute else R.string.mute), if (isMuted) Icons.Default.MicOff else Icons.Default.Mic, isMuted, p, onToggleMute, Modifier.weight(1f))
+                    CallControlTile(stringResource(R.string.keypad), Icons.Default.Dialpad, showKeypad, p, onToggleKeypad, Modifier.weight(1f))
+                    CallControlTile(stringResource(R.string.speaker), Icons.Default.VolumeUp, isSpeakerOn, p, onToggleSpeaker, Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CallControlTile(stringResource(if (isHeld) R.string.resume else R.string.hold), Icons.Default.Pause, isHeld, p, onToggleHold, Modifier.weight(1f))
+                    Column(Modifier.weight(2f).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.72f)).padding(horizontal = 12.dp, vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.VolumeUp, null, tint = p.accent, modifier = Modifier.size(21.dp))
+                        Text(stringResource(R.string.audio_route), color = p.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        if (audioEndpoints.isNotEmpty()) {
+                            var expanded by remember { mutableStateOf(false) }
+                            Box {
+                                TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) {
+                                    Text(audioEndpoints.firstOrNull { it.id == currentAudioEndpointId }?.name ?: stringResource(R.string.select), color = p.accent, maxLines = 1, fontSize = 11.sp)
+                                }
+                                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                    audioEndpoints.forEach { endpoint ->
+                                        DropdownMenuItem(text = { Text(endpoint.name) }, onClick = { onSelectAudioEndpoint(endpoint.id); expanded = false })
+                                    }
                                 }
                             }
+                        } else {
+                            Text(if (isSpeakerOn) stringResource(R.string.speaker) else "Phone", color = p.secondary, fontSize = 10.sp)
                         }
                     }
                 }
             }
             if (showKeypad) {
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    listOf("123", "456", "789", "*0#").forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            row.forEach { digit ->
-                                Box(Modifier.size(68.dp).clip(CircleShape).background(p.surface).clickable { onDigit(digit) }, contentAlignment = Alignment.Center) {
-                                    Text(digit.toString(), color = p.text, fontSize = 23.sp, fontWeight = FontWeight.Medium)
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = Color.White.copy(alpha = 0.65f)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("123", "456", "789", "*0#").forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                row.forEach { digit ->
+                                    Box(Modifier.weight(1f).height(48.dp).clip(CircleShape).background(p.accentSoft).clickable { onDigit(digit) }, contentAlignment = Alignment.Center) {
+                                        Text(if (banglaDigits) toBanglaDigits(digit.toString()) else digit.toString(), color = p.text, fontSize = 21.sp, fontWeight = FontWeight.Medium)
+                                    }
                                 }
                             }
                         }
@@ -573,7 +742,7 @@ private fun InCallPanel(
             }
             Surface(
                 Modifier.fillMaxWidth().clickable(enabled = inCall || isRecording, onClick = onToggleRecording),
-                shape = RoundedCornerShape(18.dp), color = if (isRecording) p.accentSoft else p.surface
+                shape = RoundedCornerShape(18.dp), color = Color.White.copy(alpha = 0.68f)
             ) {
                 Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -592,7 +761,7 @@ private fun InCallPanel(
                     if (!inCall && !isRecording) Text("Recording becomes available after the call connects.", color = p.secondary, fontSize = 10.sp)
                 }
             }
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = p.surface) {
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = Color.White.copy(alpha = 0.68f)) {
                 Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Notes, null, tint = p.accent)
@@ -606,9 +775,9 @@ private fun InCallPanel(
             }
         }
         Button(onClick = onHangUp, modifier = Modifier.fillMaxWidth().height(58.dp),
-            shape = RoundedCornerShape(30.dp), colors = ButtonDefaults.buttonColors(containerColor = p.danger, contentColor = Color.White)) {
-            Icon(Icons.Default.CallEnd, null, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(9.dp)); Text("END CALL", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            shape = RoundedCornerShape(30.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD93025), contentColor = Color.White)) {
+            Icon(Icons.Default.CallEnd, null, modifier = Modifier.size(23.dp))
+            Spacer(Modifier.width(9.dp)); Text(stringResource(R.string.end_call).uppercase(), fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -619,10 +788,10 @@ private fun CallControlTile(
     p: DialPalette, onClick: () -> Unit, modifier: Modifier = Modifier
 ) {
     Column(modifier.clip(RoundedCornerShape(18.dp)).background(if (selected) p.accentSoft else p.surface)
-        .clickable(onClick = onClick).padding(vertical = 17.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, tint = if (selected) p.accent else p.text, modifier = Modifier.size(25.dp))
-        Spacer(Modifier.height(6.dp))
-        Text(label, color = if (selected) p.accent else p.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        .clickable(onClick = onClick).padding(vertical = 23.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, null, tint = if (selected) p.accent else p.text, modifier = Modifier.size(31.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(label, color = if (selected) p.accent else p.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -689,12 +858,16 @@ private fun toE164Bangladesh(value: String): String {
         else -> value.trim()
     }
 }
-private fun showDuration(total: Int): String {
+private fun showDuration(total: Int, bangla: Boolean = false): String {
     val hours = total / 3600
     val minutes = (total % 3600) / 60
     val seconds = total % 60
-    return if (hours > 0) "%d:%02d:%02d".format(minutes / 60, minutes % 60, seconds) else "%02d:%02d".format(minutes, seconds)
+    val value = if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%02d:%02d".format(minutes, seconds)
+    return if (bangla) toBanglaDigits(value) else value
 }
+private fun toBanglaDigits(value: String): String = value.map { ch ->
+    if (ch in '0'..'9') (ch.code + 0x09E6 - 0x30).toChar() else ch
+}.joinToString("")
 
 @Composable
 private fun RecordingLibraryScreen(p: DialPalette, context: Context) {

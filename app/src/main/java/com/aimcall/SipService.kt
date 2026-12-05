@@ -312,6 +312,7 @@ class SipService : Service() {
         val removed = sipAccountStore.remove(accountId) ?: return
         if (sipAccountStore.load()?.id == removed.id) sipEngine.unregister()
     }
+    fun setCustomRingtone(path: String?) = sipEngine.setCustomRingtone(path)
     fun makeCall(destination: String) = sipEngine.makeCall(destination, telecomManagedAudio = true)
 
     private fun handleExternalCall(destination: String) {

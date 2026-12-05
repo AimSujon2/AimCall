@@ -1,4 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AimCall</string>
+    <string name="settings">Settings</string>
+    <string name="language">Language</string>
+    <string name="language_english">English</string>
+    <string name="language_bangla">বাংলা</string>
+    <string name="bangla_digits">Show Bangla digits</string>
+    <string name="ringtone">Incoming call ringtone</string>
+    <string name="choose_ringtone">Choose ringtone</string>
+    <string name="default_ringtone">System default</string>
+    <string name="appearance">Appearance</string>
+    <string name="light">Light</string>
+    <string name="dark">Dark</string>
+    <string name="mute">Mute</string>
+    <string name="unmute">Unmute</string>
+    <string name="speaker">Speaker</string>
+    <string name="earpiece">Earpiece</string>
+    <string name="hold">Hold</string>
+    <string name="resume">Resume</string>
+    <string name="keypad">Keypad</string>
+    <string name="end_call">End call</string>
+    <string name="connected">Connected</string>
+    <string name="incoming_call">Incoming call</string>
+    <string name="calling">Calling…</string>
+    <string name="call_controls">Call controls</string>
+    <string name="font_note">Bangla text uses the device Noto Sans Bengali fallback for clear rendering.</string>
+    <string name="answer">Answer</string>
+    <string name="on_hold">On hold</string>
+    <string name="call_connected">Call connected</string>
+    <string name="sip_audio_call">AimCall SIP audio call</string>
+    <string name="audio_route">Audio route</string>
+    <string name="select">Select</string>
+    <string name="call">Call</string>
+    <string name="contacts">Contacts</string>
+    <string name="recents">Recents</string>
+    <string name="recordings">Recordings</string>
+    <string name="show_duration">Duration</string>
+    <string name="settings_subtitle">Make AimCall feel right for you</string>
+    <string name="call_ended">Call ended</string>
 </resources>

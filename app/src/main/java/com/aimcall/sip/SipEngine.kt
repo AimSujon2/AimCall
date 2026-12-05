@@ -122,6 +122,11 @@ class SipEngine(
         this.srtpEnabled = srtpEnabled
         val sipCore = factory.createCore(null, null, appContext)
         core = sipCore
+        val customRing = appContext.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).getString("ringtone_path", "").orEmpty()
+        if (customRing.isNotBlank() && File(customRing).isFile) {
+            runCatching { sipCore.setRing(customRing) }
+                .onFailure { Log.w(TAG, "Could not apply custom WAV ringtone", it) }
+        }
         sipCore.addListener(listener)
         try {
             // Linphone is the sole audio-device routing owner. Telecom coordinates
@@ -192,6 +197,12 @@ class SipEngine(
      * active Call alive so Linphone can recover SIP/RTP transport on network handover.
      * This method deliberately does not touch physical audio routing.
      */
+    fun setCustomRingtone(path: String?) {
+        val sipCore = core ?: return
+        runCatching { sipCore.setRing(path?.takeIf { it.isNotBlank() }) }
+            .onFailure { Log.w(TAG, "Could not update custom ringtone", it) }
+    }
+
     fun setNetworkReachable(reachable: Boolean) {
         val sipCore = core ?: return
         runCatching {

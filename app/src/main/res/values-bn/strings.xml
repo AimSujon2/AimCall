@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AimCall</string>
+    <string name="settings">সেটিংস</string>
+    <string name="language">ভাষা</string>
+    <string name="language_english">English</string>
+    <string name="language_bangla">বাংলা</string>
+    <string name="bangla_digits">বাংলা সংখ্যা দেখান</string>
+    <string name="ringtone">ইনকামিং কলের রিংটোন</string>
+    <string name="choose_ringtone">রিংটোন নির্বাচন</string>
+    <string name="default_ringtone">সিস্টেমের ডিফল্ট</string>
+    <string name="appearance">থিম</string>
+    <string name="light">লাইট</string>
+    <string name="dark">ডার্ক</string>
+    <string name="mute">মিউট</string>
+    <string name="unmute">মিউট বন্ধ</string>
+    <string name="speaker">স্পিকার</string>
+    <string name="earpiece">ইয়ারপিস</string>
+    <string name="hold">হোল্ড</string>
+    <string name="resume">চালু করুন</string>
+    <string name="keypad">কিপ্যাড</string>
+    <string name="end_call">কল শেষ</string>
+    <string name="connected">সংযুক্ত</string>
+    <string name="incoming_call">ইনকামিং কল</string>
+    <string name="calling">কল করা হচ্ছে…</string>
+    <string name="call_controls">কল নিয়ন্ত্রণ</string>
+    <string name="font_note">পরিষ্কার বাংলা লেখার জন্য ডিভাইসের Noto Sans Bengali ফন্ট ব্যবহার করা হবে।</string>
+    <string name="answer">কল রিসিভ</string>
+    <string name="on_hold">হোল্ডে</string>
+    <string name="call_connected">কল সংযুক্ত</string>
+    <string name="sip_audio_call">AimCall SIP অডিও কল</string>
+    <string name="audio_route">অডিও রুট</string>
+    <string name="select">নির্বাচন</string>
+    <string name="call">কল</string>
+    <string name="contacts">কন্টাক্ট</string>
+    <string name="recents">সাম্প্রতিক</string>
+    <string name="recordings">রেকর্ডিং</string>
+    <string name="show_duration">সময়কাল</string>
+    <string name="settings_subtitle">AimCall নিজের পছন্দমতো সাজান</string>
+    <string name="call_ended">কল শেষ</string>
+</resources>
