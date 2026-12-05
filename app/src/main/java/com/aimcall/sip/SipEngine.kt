@@ -111,17 +111,17 @@ class SipEngine(
         core = sipCore
         sipCore.addListener(listener)
         try {
-            // AimCall uses Core-Telecom for call coordination, but Liblinphone owns
-            // the SIP media stream. Keep Liblinphone's Android audio-device routing
-            // enabled so selecting a Linphone AudioDevice reaches Android's audio
-            // backend instead of changing only the SDK's logical device selection.
-            // Do not call AudioManager.setCommunicationDevice(): Core-Telecom owns
-            // the physical endpoint request through requestEndpointChange().
-            sipCore.config.setBool("sound", "android_disable_audio_route_changes", false)
+            // Android Telecom owns the physical communication route for both the
+            // Core-Telecom and legacy ConnectionService call paths. Linphone's
+            // Android AudioManager routing must therefore stay disabled; otherwise
+            // its sound card can independently force speaker/Bluetooth routing and
+            // race Telecom's selected endpoint. We still mirror Telecom's confirmed
+            // endpoint into the active Linphone Call/Core AudioDevice selection.
+            sipCore.config.setBool("sound", "android_disable_audio_route_changes", true)
             Log.i(
                 TAG,
-                "Liblinphone Android route changes enabled: " +
-                    sipCore.config.getBool("sound", "android_disable_audio_route_changes", true)
+                "Liblinphone AudioManager route changes disabled for Telecom ownership: " +
+                    sipCore.config.getBool("sound", "android_disable_audio_route_changes", false)
             )
             check(sipCore.start() == 0) { "Liblinphone Core failed to start" }
 
