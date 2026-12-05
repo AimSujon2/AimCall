@@ -56,6 +56,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +80,11 @@ internal fun DialerPad(
     onCall: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val darkTheme = isSystemInDarkTheme()
+    val dialerKeySurface = if (darkTheme) Color(0xFF26364A) else Color(0xFFE8EDF4)
+    val dialerText = if (darkTheme) Color(0xFFF4F7FB) else Color(0xFF172033)
+    val dialerMuted = if (darkTheme) Color(0xFF9BAEC3) else Color(0xFF64748B)
+    val dialerError = if (darkTheme) Color(0xFFFF7A88) else Color(0xFFB3261E)
     val clipboard = LocalClipboardManager.current
     val haptics = LocalHapticFeedback.current
     val view = LocalView.current
@@ -203,10 +210,10 @@ internal fun DialerPad(
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Surface(color = if (isRegistered) androidx.compose.ui.graphics.Color(0xFF145A43) else MaterialTheme.colorScheme.surfaceVariant, shape = CircleShape) {
-                Box(Modifier.size(9.dp).clip(CircleShape).background(if (isRegistered) androidx.compose.ui.graphics.Color(0xFF31D69A) else MaterialTheme.colorScheme.error))
+            Surface(color = if (isRegistered) androidx.compose.ui.graphics.Color(0xFF145A43) else dialerKeySurface, shape = CircleShape) {
+                Box(Modifier.size(9.dp).clip(CircleShape).background(if (isRegistered) androidx.compose.ui.graphics.Color(0xFF31D69A) else dialerError))
             }
-            Text(if (isRegistered) "SIP registered" else "SIP not registered", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+            Text(if (isRegistered) "SIP registered" else "SIP not registered", color = dialerMuted, fontSize = 11.sp)
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { keypadVisible = !keypadVisible }) {
                 Icon(if (keypadVisible) Icons.Default.Contacts else Icons.Default.Keyboard, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -214,7 +221,7 @@ internal fun DialerPad(
             }
         }
 
-        Text("RECENT NUMBERS", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Text("RECENT NUMBERS", color = dialerTextVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(7.dp)
