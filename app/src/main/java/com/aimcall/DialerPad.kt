@@ -93,6 +93,7 @@ internal fun DialerPad(
     var keypadVisible by rememberSaveable { mutableStateOf(true) }
     var showPermissionRationale by remember { mutableStateOf(false) }
     var contactsPermissionDenied by rememberSaveable { mutableStateOf(false) }
+    var contactsPermissionGranted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) }
     var contacts by remember { mutableStateOf<List<DialerContact>>(emptyList()) }
     var showBengaliDigits by remember { mutableStateOf(prefs.getBoolean("bengali_digits", false)) }
     var keypadTones by remember { mutableStateOf(prefs.getBoolean("keypad_tones", true)) }
@@ -103,19 +104,18 @@ internal fun DialerPad(
         onDispose { toneGenerator?.release() }
     }
 
-    val hasContactsPermission = ContextCompat.checkSelfPermission(
-        context, android.Manifest.permission.READ_CONTACTS
-    ) == PackageManager.PERMISSION_GRANTED
+    val hasContactsPermission = contactsPermissionGranted
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         contactsPermissionDenied = !granted
+        contactsPermissionGranted = granted
         if (!granted) contacts = emptyList()
     }
 
-    LaunchedEffect(number, hasContactsPermission) {
-        if (hasContactsPermission) {
+    LaunchedEffect(number, contactsPermissionGranted) {
+        if (contactsPermissionGranted) {
             contacts = withContext(Dispatchers.IO) {
                 runCatching {
                     val result = mutableListOf<DialerContact>()
@@ -243,16 +243,11 @@ internal fun DialerPad(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(modifier = Modifier.weight(1f).height(54.dp), contentAlignment = Alignment.Center) {
+            BoxWithConstraints(modifier = Modifier.weight(1f).height(54.dp), contentAlignment = Alignment.Center) {
                 Text(
                     text = displayNumber.ifBlank { "Enter phone number" },
                     color = if (displayNumber.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    fontSize = when {
-                        displayNumber.length > 23 -> 15.sp
-                        displayNumber.length > 17 -> 19.sp
-                        displayNumber.length > 12 -> 23.sp
-                        else -> 28.sp
-                    },
+                    fontSize = if (displayNumber.isBlank()) 18.sp else (maxWidth.value / displayNumber.length.coerceAtLeast(1) * 1.65f).coerceIn(12f, 28f).sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false,
@@ -312,7 +307,8 @@ internal fun DialerPad(
         if (keypadVisible) {
             BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 val gap = 10.dp
-                val keySize = minOf(84.dp, (maxWidth - gap * 2) / 3).coerceAtLeast(48.dp)
+                val compactHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 520
+                val keySize = minOf(if (compactHeight) 62.dp else 84.dp, (maxWidth - gap * 2) / 3).coerceAtLeast(48.dp)
                 val keys = listOf(
                     listOf("1" to "", "2" to "ABC", "3" to "DEF"),
                     listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
@@ -322,7 +318,7 @@ internal fun DialerPad(
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (compactHeight) 5.dp else 8.dp)
                 ) {
                     keys.forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
