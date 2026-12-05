@@ -83,8 +83,8 @@ fun AimCallScreenModern(
     var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var server by rememberSaveable { mutableStateOf("") }
-    var tlsEnabled by rememberSaveable { mutableStateOf(false) }
-    var srtpEnabled by rememberSaveable { mutableStateOf(false) }
+    var tlsEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_security", Context.MODE_PRIVATE).getBoolean("tls", false)) }
+    var srtpEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_security", Context.MODE_PRIVATE).getBoolean("srtp", false)) }
     var pushEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_push", Context.MODE_PRIVATE).getBoolean("enabled", false)) }
     var port by rememberSaveable { mutableStateOf("5060") }
     var showFields by rememberSaveable { mutableStateOf(true) }
@@ -357,14 +357,20 @@ fun AimCallScreenModern(
                                         Text("SIP over TLS", color = p.text, fontWeight = FontWeight.SemiBold)
                                         Text("Enable only if your provider supports TLS and the selected port.", color = p.secondary, fontSize = 10.sp)
                                     }
-                                    Switch(checked = tlsEnabled, onCheckedChange = { tlsEnabled = it })
+                                    Switch(checked = tlsEnabled, onCheckedChange = {
+                                        tlsEnabled = it
+                                        context.getSharedPreferences("aimcall_security", Context.MODE_PRIVATE).edit().putBoolean("tls", it).apply()
+                                    })
                                 }
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text("SRTP media encryption", color = p.text, fontWeight = FontWeight.SemiBold)
                                         Text("Enable only if your provider negotiates SRTP.", color = p.secondary, fontSize = 10.sp)
                                     }
-                                    Switch(checked = srtpEnabled, onCheckedChange = { srtpEnabled = it })
+                                    Switch(checked = srtpEnabled, onCheckedChange = {
+                                        srtpEnabled = it
+                                        context.getSharedPreferences("aimcall_security", Context.MODE_PRIVATE).edit().putBoolean("srtp", it).apply()
+                                    })
                                 }
                                 Button(onClick = { port.toIntOrNull()?.let { onRegister(username.trim(), password, server.trim(), it, tlsEnabled, srtpEnabled) } }, enabled = !connected && username.isNotBlank() && password.isNotBlank() && server.isNotBlank() && (port.toIntOrNull()?.let { it in 1..65535 } == true), modifier = Modifier.fillMaxWidth()) { Text("Connect account") }
                             }
