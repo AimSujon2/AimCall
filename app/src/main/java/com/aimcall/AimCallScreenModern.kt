@@ -86,6 +86,10 @@ fun AimCallScreenModern(
     var favoriteNumbers by remember { mutableStateOf(context.getSharedPreferences("aimcall_favorites", Context.MODE_PRIVATE).getStringSet("numbers", emptySet())?.toSet() ?: emptySet()) }
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     var showContactsRationale by remember { mutableStateOf(false) }
+    var callWaitingEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_call_policies", Context.MODE_PRIVATE).getBoolean("call_waiting", false)) }
+    var dndEnabled by rememberSaveable { mutableStateOf(context.getSharedPreferences("aimcall_call_policies", Context.MODE_PRIVATE).getBoolean("dnd", false)) }
+    var blockedNumberInput by rememberSaveable { mutableStateOf("") }
+    var blockedNumbers by remember { mutableStateOf(context.getSharedPreferences("aimcall_call_policies", Context.MODE_PRIVATE).getStringSet("blocked_numbers", emptySet())?.toSet() ?: emptySet()) }
     var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var server by rememberSaveable { mutableStateOf("") }
@@ -419,6 +423,25 @@ fun AimCallScreenModern(
                             OutlinedButton(onClick = onReconnectAccount, enabled = !active, modifier = Modifier.fillMaxWidth()) { Text("Reconnect saved account") }
                             OutlinedButton(onClick = onDisconnect, enabled = connected && !active, modifier = Modifier.fillMaxWidth()) { Text("Disconnect account") }
                             OutlinedButton(onClick = { forgetConfirm = true }, enabled = !active, modifier = Modifier.fillMaxWidth()) { Text("Forget saved account", color = p.danger) }
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("CALL HANDLING", color = p.accent, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) { Text("Call waiting", color = p.text, fontWeight = FontWeight.SemiBold); Text("Allow a second incoming call if your SIP provider supports it.", color = p.secondary, fontSize = 10.sp) }
+                                Switch(callWaitingEnabled, { callWaitingEnabled = it; context.getSharedPreferences("aimcall_call_policies", Context.MODE_PRIVATE).edit().putBoolean("call_waiting", it).apply() })
+                            }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) { Text("Do Not Disturb", color = p.text, fontWeight = FontWeight.SemiBold); Text("Automatically reject incoming calls while enabled.", color = p.secondary, fontSize = 10.sp) }
+                                Switch(dndEnabled, { dndEnabled = it; context.getSharedPreferences("aimcall_call_policies", Context.MODE_PRIVATE).edit().putBoolean("dnd", it).apply() })
+                            }
+                            Text("BLOCKED NUMBERS", color = p.secondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(blockedNumberInput, { blockedNumberInput = it }, modifier = Modifier.weight(1f), label = { Text("Phone number") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), colors = dialFieldColors(p))
+                                TextButton(onClick = { val value = normalizeDial(blockedNumberInput); if (value.isNotBlank()) { blockedNumbers = blockedNumbers + value; context.getSharedPreferences("aimcall_call_policies", Context.MODE_PRIVATE).edit().putStringSet("blocked_numbers", blockedNumbers).apply(); blockedNumberInput = "" } }) { Text("Block", color = p.accent) }
+                            }
+                            blockedNumbers.forEach { blocked -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text(blocked, color = p.text, modifier = Modifier.weight(1f)); TextButton(onClick = { blockedNumbers = blockedNumbers - blocked; context.getSharedPreferences("aimcall_call_policies", Context.MODE_PRIVATE).edit().putStringSet("blocked_numbers", blockedNumbers).apply() }) { Text("Remove", color = p.danger) } } }
                         }
                     }
                     Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
