@@ -108,7 +108,6 @@ class AimCallConnectionService : ConnectionService() {
                     Intent(owner, SipService::class.java)
                         .setAction(SipService.ACTION_EXTERNAL_AUDIO_STATE)
                         .putExtra(SipService.EXTRA_EXTERNAL_AUDIO_MUTED, state.isMuted)
-                        .putExtra(SipService.EXTRA_EXTERNAL_AUDIO_ROUTE, state.route)
                 )
             } catch (_: Exception) {
                 // The SIP media callback also restores capture when streams start.
@@ -135,7 +134,15 @@ class AimCallConnectionService : ConnectionService() {
         }
 
         fun markActive() {
-            if (!finished) setActive()
+            if (!finished) {
+                setActive()
+                val mode = owner.getSystemService(AudioManager::class.java)?.mode
+                if (mode == AudioManager.MODE_IN_COMMUNICATION) {
+                    Log.i(TAG, "Legacy Telecom call activated; MODE_IN_COMMUNICATION verified")
+                } else {
+                    Log.w(TAG, "Legacy Telecom call activated but AudioManager mode=$mode, expected MODE_IN_COMMUNICATION")
+                }
+            }
         }
 
         fun finishLocal(cause: DisconnectCause) {

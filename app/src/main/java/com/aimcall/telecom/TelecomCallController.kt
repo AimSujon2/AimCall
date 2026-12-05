@@ -1,6 +1,7 @@
 package com.aimcall.telecom
 
 import android.content.Context
+import android.media.AudioManager
 import android.net.Uri
 import android.util.Log
 import android.telecom.DisconnectCause
@@ -16,6 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 /**
  * Bridges the SIP call lifecycle to Android Telecom.
@@ -31,6 +33,7 @@ class TelecomCallController(
     private val onCallAdded: () -> Unit,
     private val onAudioEndpointsChanged: (List<AudioEndpoint>, AudioEndpoint?) -> Unit
 ) {
+    private val audioManager = context.applicationContext.getSystemService(AudioManager::class.java)
     private val callsManager = CallsManager(context.applicationContext).apply {
         registerAppWithTelecom(CallsManager.CAPABILITY_BASELINE)
     }
@@ -72,8 +75,12 @@ class TelecomCallController(
                     attributes,
                     { _ -> onAnswerRequested() },
                     { _ -> onDisconnectRequested() },
-                    { },
-                    { }
+                    {
+                        Log.i(TAG, "Telecom onSetActive callback; audioMode=${audioManager?.mode}")
+                    },
+                    {
+                        Log.i(TAG, "Telecom onSetInactive callback; audioMode=${audioManager?.mode}")
+                    }
                 ) {
                     val callControl = this
                     onCallAdded()
@@ -110,7 +117,21 @@ class TelecomCallController(
                                 callControl.disconnect(DisconnectCause(DisconnectCause.LOCAL))
                             }
                             Action.Activate -> {
-                                callControl.setActive()
+                                when (val result = callControl.setActive()) {
+                                    is CallControlResult.Success -> {
+                                        Log.i(TAG, "Telecom call setActive succeeded")
+                                        delay(200)
+                                        val mode = audioManager?.mode
+                                        if (mode == AudioManager.MODE_IN_COMMUNICATION) {
+                                            Log.i(TAG, "Telecom audio mode verified: MODE_IN_COMMUNICATION")
+                                        } else {
+                                            Log.w(TAG, "Telecom setActive succeeded but AudioManager mode=$mode, expected MODE_IN_COMMUNICATION")
+                                        }
+                                    }
+                                    is CallControlResult.Error -> {
+                                        Log.e(TAG, "Telecom call setActive failed: $result")
+                                    }
+                                }
                             }
                             Action.RemoteEnded -> {
                                 callControl.disconnect(DisconnectCause(DisconnectCause.REMOTE))

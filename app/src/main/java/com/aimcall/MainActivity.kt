@@ -134,8 +134,10 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread {
                         audioEndpoints = endpoints
                         currentAudioEndpointId = current?.id
-                        isSpeakerOn = current?.type == CallEndpointCompat.TYPE_SPEAKER
                     }
+                },
+                onSpeakerStateChanged = { enabled ->
+                    runOnUiThread { isSpeakerOn = enabled }
                 },
                 onHistoryChanged = { entries ->
                     runOnUiThread { callHistory = entries }
@@ -275,7 +277,6 @@ class MainActivity : ComponentActivity() {
                         try {
                             val next = !isSpeakerOn
                             checkNotNull(sipService) { "SIP service is starting" }.setSpeakerEnabled(next)
-                            isSpeakerOn = next
                         } catch (error: Exception) {
                             callMessage = error.message ?: "Could not change speaker output"
                         }
