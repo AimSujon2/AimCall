@@ -43,6 +43,7 @@ class SipService : Service() {
     private var lastRegistrationMessage: String = "Restoring saved SIP account…"
     private var callCallback: ((Call?, Call.State?, String) -> Unit)? = null
     private var audioEndpointsCallback: ((List<AudioEndpoint>, AudioEndpoint?) -> Unit)? = null
+    private var speakerStateCallback: ((Boolean) -> Unit)? = null
     private var historyCallback: ((List<CallHistoryEntry>) -> Unit)? = null
     private lateinit var callHistoryStore: CallHistoryStore
     private lateinit var sipAccountStore: SecureSipAccountStore
@@ -96,6 +97,9 @@ class SipService : Service() {
                         else -> Unit
                     }
                 }
+            },
+            onSpeakerStateChanged = { enabled ->
+                mainHandler.post { speakerStateCallback?.invoke(enabled) }
             },
             onCallChanged = { call, state, message ->
                 mainHandler.post {
@@ -175,13 +179,7 @@ class SipService : Service() {
             applicationContext,
             onAnswerRequested = { runCatching { sipEngine.answerCall(telecomManagedAudio = true) } },
             onDisconnectRequested = { terminateAndFinishCall("Call ended") },
-            onCallAdded = { startCallForeground(); Unit },
-            onAudioEndpointsChanged = { endpoints, current ->
-                mainHandler.post {
-                    current?.let { sipEngine.syncTelecomAudioEndpoint(it.type) }
-                    audioEndpointsCallback?.invoke(endpoints, current)
-                }
-            }
+            onCallAdded = { startCallForeground(); Unit }
         )
         // Restore the last account only after the SIP engine and callbacks are ready.
         sipAccountStore.load()?.let { account ->
@@ -206,11 +204,6 @@ class SipService : Service() {
                     sipEngine.syncTelecomAudioState(
                         intent.getBooleanExtra(EXTRA_EXTERNAL_AUDIO_MUTED, false)
                     )
-                    if (intent.hasExtra(EXTRA_EXTERNAL_AUDIO_ROUTE)) {
-                        sipEngine.syncTelecomAudioRoute(
-                            intent.getIntExtra(EXTRA_EXTERNAL_AUDIO_ROUTE, -1)
-                        )
-                    }
                 }
             }
             ACTION_EXTERNAL_CALL -> intent.getStringExtra(EXTRA_EXTERNAL_DESTINATION)?.let(::handleExternalCall)
@@ -227,12 +220,16 @@ class SipService : Service() {
         onRegistrationChanged: ((RegistrationState, String) -> Unit)?,
         onCallChanged: ((Call?, Call.State?, String) -> Unit)?,
         onAudioEndpointsChanged: ((List<AudioEndpoint>, AudioEndpoint?) -> Unit)?,
-        onHistoryChanged: ((List<CallHistoryEntry>) -> Unit)?
+        onHistoryChanged: ((List<CallHistoryEntry>) -> Unit)?,
+        onSpeakerStateChanged: ((Boolean) -> Unit)? = null
     ) {
         registrationCallback = onRegistrationChanged
         callCallback = onCallChanged
         audioEndpointsCallback = onAudioEndpointsChanged
         historyCallback = onHistoryChanged
+        speakerStateCallback = onSpeakerStateChanged
+        audioEndpointsCallback?.invoke(emptyList(), null)
+        speakerStateCallback?.invoke(sipEngine.isSpeakerEnabled())
         lastRegistrationState?.let { state ->
             onRegistrationChanged?.invoke(state, lastRegistrationMessage)
         }
@@ -452,12 +449,8 @@ class SipService : Service() {
     fun stopCallRecording(): String? = sipEngine.stopRecording()
     fun setMuted(muted: Boolean) = sipEngine.setMuted(muted)
     fun setSpeakerEnabled(enabled: Boolean) {
-        // Prefer Android Telecom endpoint arbitration for in-app managed calls.
-        // Fall back to Liblinphone's active-call output device when no Telecom
-        // speaker/earpiece endpoint is currently available.
-        if (!::telecomController.isInitialized || !telecomController.selectSpeaker(enabled)) {
-            sipEngine.setSpeakerEnabled(enabled)
-        }
+        // Linphone alone selects the media output; Telecom is lifecycle-only.
+        sipEngine.setSpeakerEnabled(enabled)
     }
     fun setCallHeld(held: Boolean) = sipEngine.setCallHeld(held)
     fun sendDtmf(digit: Char) = sipEngine.sendDtmf(digit)
@@ -471,8 +464,7 @@ class SipService : Service() {
         if (removed) historyCallback?.invoke(callHistoryStore.getAll())
         return removed
     }
-    fun selectAudioEndpoint(id: String): Boolean =
-        ::telecomController.isInitialized && telecomController.selectEndpoint(id)
+    fun selectAudioEndpoint(id: String): Boolean = false
 
     private fun requireNoActiveCallForAccountChange() {
         check(!sipCallInProgress && !externalTelecomCall && pendingExternalDestination == null) {

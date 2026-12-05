@@ -13,7 +13,6 @@ import org.linphone.core.Call
 import org.linphone.core.Factory
 import org.linphone.core.RegistrationState
 import org.linphone.core.TransportType
-import androidx.core.telecom.CallEndpointCompat
 import java.io.File
 
 /**
@@ -23,7 +22,8 @@ import java.io.File
 class SipEngine(
     context: Context,
     private val onRegistrationChanged: (RegistrationState, String) -> Unit,
-    private val onCallChanged: (Call?, Call.State?, String) -> Unit
+    private val onCallChanged: (Call?, Call.State?, String) -> Unit,
+    private val onSpeakerStateChanged: (Boolean) -> Unit
 ) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(AudioManager::class.java)
@@ -34,8 +34,6 @@ class SipEngine(
     private var registeredDomain: String? = null
     private var recordingFile: File? = null
     private var recordingActive = false
-    @Volatile private var requestedTelecomEndpointType: Int? = null
-    @Volatile private var requestedTelecomAudioRoute: Int? = null
 
     private val listener = object : CoreListenerStub() {
         override fun onAudioDevicesListUpdated(core: Core) {
@@ -46,16 +44,18 @@ class SipEngine(
                     "defaultOutput=${core.defaultOutputAudioDevice?.deviceName}"
             )
             val call = activeCall ?: core.currentCall
-            requestedTelecomEndpointType?.let { applyTelecomOutputRoute(core, call, it) }
-            requestedTelecomAudioRoute?.let { applyTelecomAudioRoute(core, call, it) }
+            if (call != null) autoSelectConnectedAudioDevice(core, call)
+            notifySpeakerState(core)
         }
 
         override fun onAudioDeviceChanged(core: Core, audioDevice: AudioDevice) {
             Log.i(
                 TAG,
                 "Linphone active device=${audioDevice.deviceName}; type=${audioDevice.type}; " +
-                    "input=${core.inputAudioDevice?.deviceName}; output=${core.outputAudioDevice?.deviceName}"
+                    "input=${core.inputAudioDevice?.deviceName}; output=${core.outputAudioDevice?.deviceName}; " +
+                    "androidRoute={${describeAndroidAudioRouting()}}"
             )
+            notifySpeakerState(core)
         }
 
         override fun onAccountRegistrationStateChanged(
@@ -83,8 +83,8 @@ class SipEngine(
                 }
                 core.setMicEnabled(true)
                 call.setMicrophoneMuted(false)
-                requestedTelecomEndpointType?.let { applyTelecomOutputRoute(core, call, it) }
-                requestedTelecomAudioRoute?.let { applyTelecomAudioRoute(core, call, it) }
+                autoSelectConnectedAudioDevice(core, call)
+                notifySpeakerState(core)
                 logCaptureDiagnostics(core, call, "StreamsRunning")
             }
             if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) {
@@ -110,17 +110,13 @@ class SipEngine(
         core = sipCore
         sipCore.addListener(listener)
         try {
-            // AimCall uses Core-Telecom for call coordination, but Liblinphone owns
-            // the SIP media stream. Keep Liblinphone's Android audio-device routing
-            // enabled so selecting a Linphone AudioDevice reaches Android's audio
-            // backend instead of changing only the SDK's logical device selection.
-            // Do not call AudioManager.setCommunicationDevice(): Core-Telecom owns
-            // the physical endpoint request through requestEndpointChange().
+            // Linphone is the sole audio-device routing owner. Telecom coordinates
+            // call lifecycle and activation only; it does not request endpoints.
             sipCore.config.setBool("sound", "android_disable_audio_route_changes", false)
             Log.i(
                 TAG,
-                "Liblinphone Android route changes enabled: " +
-                    sipCore.config.getBool("sound", "android_disable_audio_route_changes", true)
+                "Liblinphone Android audio-device routing enabled: " +
+                    !sipCore.config.getBool("sound", "android_disable_audio_route_changes", true)
             )
             check(sipCore.start() == 0) { "Liblinphone Core failed to start" }
 
@@ -275,22 +271,29 @@ class SipEngine(
         check(call.state == Call.State.StreamsRunning || call.state == Call.State.Paused) {
             "Speaker is available during a connected call"
         }
-        val outputTypes = if (enabled) {
-            listOf(AudioDevice.Type.Speaker)
+        val output = if (enabled) {
+            findOutputDevice(sipCore, listOf(AudioDevice.Type.Speaker))
         } else {
-            // On Android a connected 3.5 mm headset replaces the earpiece route.
-            // Prefer its playback device instead of explicitly selecting Earpiece.
-            listOf(AudioDevice.Type.Headset, AudioDevice.Type.Headphones, AudioDevice.Type.Earpiece)
-        }
-        val output = outputTypes.firstNotNullOfOrNull { type ->
-            sipCore.extendedAudioDevices.firstOrNull {
-                it.type == type && it.hasCapability(AudioDevice.Capabilities.CapabilityPlay)
-            }
-        } ?: error(if (enabled) "Speaker output is not available" else "Wired headset or earpiece output is not available")
-        // Apply to the current call and Core so the selected route remains consistent.
-        call.setOutputAudioDevice(output)
-        sipCore.setOutputAudioDevice(output)
-        Log.i(TAG, "Speaker route changed: enabled=${enabled}; output=${output.deviceName}; type=${output.type}")
+            findOutputDevice(
+                sipCore,
+                listOf(
+                    AudioDevice.Type.Bluetooth,
+                    AudioDevice.Type.HearingAid,
+                    AudioDevice.Type.BluetoothA2DP,
+                    AudioDevice.Type.Headset,
+                    AudioDevice.Type.Headphones,
+                    AudioDevice.Type.Earpiece
+                )
+            )
+        } ?: error(if (enabled) "Speaker output is not available" else "No non-speaker output device is available")
+        applyOutputDevice(sipCore, call, output, "user speaker request")
+    }
+
+    fun isSpeakerEnabled(): Boolean {
+        val sipCore = core ?: return false
+        val call = activeCall ?: sipCore.currentCall
+        val output = call?.outputAudioDevice ?: sipCore.outputAudioDevice ?: sipCore.defaultOutputAudioDevice
+        return output?.type == AudioDevice.Type.Speaker
     }
 
     fun setCallHeld(held: Boolean) {
@@ -325,116 +328,72 @@ class SipEngine(
         )
     }
 
-    /**
-     * Android's legacy Telecom ConnectionService reports the selected route as
-     * CallAudioState bit flags. Previously this method only logged the route,
-     * leaving Linphone's media engine on its own (often speaker) output.
-     */
-    fun syncTelecomAudioRoute(route: Int) {
-        requestedTelecomEndpointType = null
-        requestedTelecomAudioRoute = route
-        val sipCore = core ?: return
-        applyTelecomAudioRoute(sipCore, activeCall ?: sipCore.currentCall, route)
-    }
-
-    /** Apply the current Core-Telecom endpoint to Linphone's live media devices. */
-    fun syncTelecomAudioEndpoint(endpointType: Int) {
-        requestedTelecomAudioRoute = null
-        requestedTelecomEndpointType = endpointType
-        val sipCore = core ?: return
-        applyTelecomOutputRoute(sipCore, activeCall ?: sipCore.currentCall, endpointType)
-    }
-
-    private fun applyTelecomAudioRoute(sipCore: Core, call: Call?, route: Int) {
-        when (route) {
-            1 -> applyLinphoneAudioRoute(
-                sipCore, call, "Telecom EARPIECE",
-                listOf(AudioDevice.Type.Earpiece),
-                listOf(AudioDevice.Type.Microphone)
-            )
-            2 -> applyLinphoneAudioRoute(
-                sipCore, call, "Telecom BLUETOOTH",
-                listOf(AudioDevice.Type.Bluetooth, AudioDevice.Type.HearingAid, AudioDevice.Type.BluetoothA2DP),
-                listOf(AudioDevice.Type.Bluetooth, AudioDevice.Type.HearingAid, AudioDevice.Type.Microphone)
-            )
-            4 -> applyLinphoneAudioRoute(
-                sipCore, call, "Telecom WIRED_HEADSET",
-                listOf(AudioDevice.Type.Headset, AudioDevice.Type.Headphones),
-                listOf(AudioDevice.Type.Headset, AudioDevice.Type.Microphone)
-            )
-            8 -> applyLinphoneAudioRoute(
-                sipCore, call, "Telecom SPEAKER",
-                listOf(AudioDevice.Type.Speaker),
-                listOf(AudioDevice.Type.Microphone)
-            )
-            else -> Log.w(TAG, "Unsupported Telecom audio route=$route; devices=${describeAudioDevices(sipCore)}")
-        }
-    }
-
-    private fun applyTelecomOutputRoute(sipCore: Core, call: Call?, endpointType: Int) {
-        val outputTypes = when (endpointType) {
-            CallEndpointCompat.TYPE_EARPIECE -> listOf(AudioDevice.Type.Earpiece)
-            CallEndpointCompat.TYPE_SPEAKER -> listOf(AudioDevice.Type.Speaker)
-            CallEndpointCompat.TYPE_BLUETOOTH -> listOf(AudioDevice.Type.Bluetooth, AudioDevice.Type.HearingAid, AudioDevice.Type.BluetoothA2DP)
-            CallEndpointCompat.TYPE_WIRED_HEADSET -> listOf(AudioDevice.Type.Headset, AudioDevice.Type.Headphones)
-            CallEndpointCompat.TYPE_STREAMING -> listOf(AudioDevice.Type.Hdmi, AudioDevice.Type.AuxLine, AudioDevice.Type.GenericUsb)
-            else -> emptyList()
-        }
-        val inputTypes = when (endpointType) {
-            CallEndpointCompat.TYPE_BLUETOOTH -> listOf(AudioDevice.Type.Bluetooth, AudioDevice.Type.HearingAid, AudioDevice.Type.Microphone)
-            CallEndpointCompat.TYPE_WIRED_HEADSET -> listOf(AudioDevice.Type.Headset, AudioDevice.Type.Microphone)
-            else -> listOf(AudioDevice.Type.Microphone)
-        }
-        applyLinphoneAudioRoute(sipCore, call, "Core-Telecom endpoint=$endpointType", outputTypes, inputTypes)
-    }
-
-    /**
-     * Linphone owns the SIP media streams while Android Telecom owns endpoint
-     * arbitration. Mirror Telecom's confirmed endpoint into the active Linphone
-     * Call as well as the Core. Select a matching record-capable input too, so a
-     * wired/Bluetooth headset uses its microphone rather than the phone mic.
-     */
-    private fun applyLinphoneAudioRoute(
-        sipCore: Core,
-        call: Call?,
-        source: String,
-        outputTypes: List<AudioDevice.Type>,
-        inputTypes: List<AudioDevice.Type>
-    ) {
-        if (call == null || (call.state != Call.State.StreamsRunning && call.state != Call.State.Paused)) {
-            Log.i(TAG, "Audio route queued: source=$source; callState=${call?.state}")
-            return
-        }
-        val devices = sipCore.extendedAudioDevices
-        val output = devices.firstOrNull { device ->
-            device.type in outputTypes && device.hasCapability(AudioDevice.Capabilities.CapabilityPlay)
-        }
-        if (output == null) {
-            Log.w(TAG, "No Linphone playback device for $source; wanted=$outputTypes; available=${describeAudioDevices(sipCore)}")
-            return
-        }
-        val input = devices.firstOrNull { device ->
-            device.type in inputTypes && device.hasCapability(AudioDevice.Capabilities.CapabilityRecord)
-        } ?: sipCore.defaultInputAudioDevice
-
-        runCatching {
-            // setOutputAudioDevice changes an already-running call; defaultOutput
-            // alone only affects calls created later.
-            sipCore.setOutputAudioDevice(output)
-            call.setOutputAudioDevice(output)
-            sipCore.setDefaultOutputAudioDevice(output)
-            if (input != null) {
-                call.setInputAudioDevice(input)
-                sipCore.setDefaultInputAudioDevice(input)
+    private fun findOutputDevice(core: Core, preferredTypes: List<AudioDevice.Type>): AudioDevice? {
+        val devices = core.extendedAudioDevices
+        return preferredTypes.firstNotNullOfOrNull { type ->
+            devices.firstOrNull { device ->
+                device.type == type && device.hasCapability(AudioDevice.Capabilities.CapabilityPlay)
             }
+        }
+    }
+
+    private fun applyOutputDevice(core: Core, call: Call, output: AudioDevice, reason: String) {
+        runCatching {
+            call.setOutputAudioDevice(output)
+            core.setOutputAudioDevice(output)
+            core.setDefaultOutputAudioDevice(output)
+            val actual = call.outputAudioDevice ?: core.outputAudioDevice ?: core.defaultOutputAudioDevice
+            check(actual?.type == output.type) {
+                "Linphone did not confirm output device ${output.deviceName}; actual=${actual?.deviceName}"
+            }
+            onSpeakerStateChanged(actual?.type == AudioDevice.Type.Speaker)
             Log.i(
                 TAG,
-                "Applied $source: output=${output.deviceName}/${output.type}; " +
-                    "input=${input?.deviceName}/${input?.type}; " +
-                    "actualCallOutput=${call.outputAudioDevice?.deviceName}; " +
-                    "actualCallInput=${call.inputAudioDevice?.deviceName}"
+                "Linphone output confirmed: reason=$reason; requested=${output.deviceName}/${output.type}; " +
+                    "actual=${actual?.deviceName}/${actual?.type}; androidRoute={${describeAndroidAudioRouting()}}"
             )
-        }.onFailure { Log.e(TAG, "Could not apply $source; available=${describeAudioDevices(sipCore)}", it) }
+        }.onFailure {
+            Log.e(TAG, "Linphone output route failed: reason=$reason; requested=${output.deviceName}", it)
+            throw IllegalStateException(it.message ?: "Could not change audio output", it)
+        }
+    }
+
+    /** Automatically prefer Bluetooth or wired playback when connected. */
+    private fun autoSelectConnectedAudioDevice(core: Core, call: Call) {
+        if (call.state != Call.State.StreamsRunning && call.state != Call.State.Paused) return
+        val current = call.outputAudioDevice ?: core.outputAudioDevice ?: core.defaultOutputAudioDevice
+        val external = findOutputDevice(
+            core,
+            listOf(
+                AudioDevice.Type.Bluetooth,
+                AudioDevice.Type.HearingAid,
+                AudioDevice.Type.BluetoothA2DP,
+                AudioDevice.Type.Headset,
+                AudioDevice.Type.Headphones
+            )
+        )
+        val target = when {
+            external != null -> external
+            current?.type?.let { type ->
+                type in listOf(
+                    AudioDevice.Type.Bluetooth,
+                    AudioDevice.Type.HearingAid,
+                    AudioDevice.Type.BluetoothA2DP,
+                    AudioDevice.Type.Headset,
+                    AudioDevice.Type.Headphones
+                )
+            } == true -> findOutputDevice(core, listOf(AudioDevice.Type.Earpiece, AudioDevice.Type.Speaker))
+            else -> null
+        } ?: return
+        if (current?.deviceName != target.deviceName || current?.type != target.type) {
+            applyOutputDevice(core, call, target, "automatic headset connection change")
+        }
+    }
+
+    private fun notifySpeakerState(core: Core) {
+        val call = activeCall ?: core.currentCall
+        val output = call?.outputAudioDevice ?: core.outputAudioDevice ?: core.defaultOutputAudioDevice
+        onSpeakerStateChanged(output?.type == AudioDevice.Type.Speaker)
     }
 
     /**
@@ -459,6 +418,26 @@ class SipEngine(
                 "defaultInput=${sipCore.defaultInputAudioDevice?.deviceName}; " +
                 "devices=${describeAudioDevices(sipCore)}; activeRecordings=[$active]"
         )
+    }
+
+    private fun describeAndroidAudioRouting(): String {
+        val outputs = runCatching {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).joinToString {
+                "${it.productName}:type=${it.type}:id=${it.id}"
+            }
+        }.getOrDefault("unavailable")
+        val communication = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                val active = audioManager.communicationDevice
+                val available = audioManager.availableCommunicationDevices.joinToString {
+                    "${it.productName}:type=${it.type}:id=${it.id}"
+                }
+                "active=${active?.productName}/type=${active?.type}/id=${active?.id}; available=[$available]"
+            }.getOrDefault("communicationDevices=unavailable")
+        } else {
+            "communicationDeviceApi=unsupported"
+        }
+        return "mode=${audioManager.mode}; outputs=[$outputs]; $communication"
     }
 
     private fun describeAudioDevices(sipCore: Core): String =
