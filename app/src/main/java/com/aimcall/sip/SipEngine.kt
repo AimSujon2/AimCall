@@ -122,6 +122,11 @@ class SipEngine(
         this.srtpEnabled = srtpEnabled
         val sipCore = factory.createCore(null, null, appContext)
         core = sipCore
+        val customRing = appContext.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).getString("ringtone_path", "").orEmpty()
+        if (customRing.isNotBlank() && File(customRing).isFile) {
+            runCatching { sipCore.setRing(customRing) }
+                .onFailure { Log.w(TAG, "Could not apply custom WAV ringtone", it) }
+        }
         sipCore.addListener(listener)
         try {
             // Linphone is the sole audio-device routing owner. Telecom coordinates
