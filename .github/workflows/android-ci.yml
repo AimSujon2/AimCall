@@ -23,11 +23,15 @@ jobs:
       - name: Auto-unzip project archive if present
         shell: bash
         run: |
-          ZIP_FILE=$(ls -t *.zip 2>/dev/null | head -n 1 || true)
+          ZIP_FILE="AimCall-MIUI.zip"
+          if [ ! -f "$ZIP_FILE" ]; then
+            ZIP_FILE=$(ls -t *.zip 2>/dev/null | head -n 1 || true)
+          fi
           if [ -n "$ZIP_FILE" ]; then
             echo "Found zip archive: $ZIP_FILE"
             mkdir -p _unzipped_src
             unzip -q -o "$ZIP_FILE" -d _unzipped_src
+            rm -rf app/src/main/res/mipmap-* app/src/main/res/drawable/aimcall_icon* app/src/main/res/drawable/ic_launcher*
             if [ -f "_unzipped_src/settings.gradle.kts" ]; then
               cp -rf _unzipped_src/. .
             else
