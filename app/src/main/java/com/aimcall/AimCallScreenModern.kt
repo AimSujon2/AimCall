@@ -120,7 +120,7 @@ fun AimCallScreenModern(
     LaunchedEffect(registrationStatus) { savedAccounts = SecureSipAccountStore(context).loadAll() }
     var showCallKeypad by rememberSaveable { mutableStateOf(false) }
     val p = if (lightTheme) LightDial else DarkDial
-    val inCall = callStatus == "StreamsRunning" || callStatus == "Connected"
+    val inCall = callStatus == Call.State.StreamsRunning.name
     DisposableEffect(inCall, isSpeakerOn) {
         val power = context.getSystemService(PowerManager::class.java)
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -159,7 +159,6 @@ fun AimCallScreenModern(
     }
     val connected = registrationStatus == RegistrationState.Ok.name
     val active = callStatus !in listOf("IDLE", Call.State.End.name, Call.State.Released.name, Call.State.Error.name)
-    val inCall = callStatus == Call.State.StreamsRunning.name
     val tone = remember { runCatching { ToneGenerator(AudioManager.STREAM_DTMF, 72) }.getOrNull() }
     DisposableEffect(tone) { onDispose { tone?.release() } }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
