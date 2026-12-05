@@ -462,9 +462,16 @@ fun AimCallScreenModern(
                     }
                 }
                 else -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(stringResource(R.string.settings), color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                    Text(stringResource(R.string.settings_subtitle), color = p.secondary, fontSize = 12.sp)
-                    Surface(shape = RoundedCornerShape(18.dp), color = p.surface) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings), color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.settings_subtitle), color = p.secondary, fontSize = 12.sp)
+                        }
+                        Surface(shape = CircleShape, color = p.accentSoft) {
+                            Icon(Icons.Default.Settings, null, tint = p.accent, modifier = Modifier.padding(11.dp).size(22.dp))
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(22.dp), color = p.surface, tonalElevation = 1.dp) {
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) { Text("Appearance", color = p.text, fontWeight = FontWeight.SemiBold); Text("Choose your preferred theme", color = p.secondary, fontSize = 11.sp) }
                             FilterChip(selected = lightTheme, onClick = { lightTheme = true; context.getSharedPreferences("aimcall_preferences", Context.MODE_PRIVATE).edit().putBoolean("light_theme", true).apply() }, label = { Text("Light") }, leadingIcon = { Icon(Icons.Default.LightMode, null) })
