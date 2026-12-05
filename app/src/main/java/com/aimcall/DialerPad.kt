@@ -87,7 +87,6 @@ internal fun DialerPad(
     val dialerError = if (darkTheme) Color(0xFFFF7A88) else Color(0xFFB3261E)
     val clipboard = LocalClipboardManager.current
     val haptics = LocalHapticFeedback.current
-    val view = LocalView.current
     val prefs = remember { context.getSharedPreferences("aimcall_dialer_settings", 0) }
     var number by rememberSaveable { mutableStateOf("") }
     var keypadVisible by rememberSaveable { mutableStateOf(true) }
@@ -227,17 +226,17 @@ internal fun DialerPad(
             horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             if (recentNumbers.isEmpty()) {
-                Text("No recent numbers", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                Text("No recent numbers", color = dialerMuted, fontSize = 11.sp)
             } else recentNumbers.forEach { recent ->
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    color = dialerKeySurface,
                     shape = CircleShape,
                     modifier = Modifier.combinedClickable(
                         onClick = { number = recent; if (isRegistered && !activeCall) onCall(cleanDialString(recent)) },
                         onLongClick = { number = recent; haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
                     )
                 ) {
-                    Text(formatDialerNumber(recent, showBengaliDigits), modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text(formatDialerNumber(recent, showBengaliDigits), modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fontSize = 11.sp, color = dialerText)
                 }
             }
         }
@@ -246,7 +245,7 @@ internal fun DialerPad(
             BoxWithConstraints(modifier = Modifier.weight(1f).height(54.dp), contentAlignment = Alignment.Center) {
                 Text(
                     text = displayNumber.ifBlank { "Enter phone number" },
-                    color = if (displayNumber.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    color = if (displayNumber.isBlank()) dialerMuted else dialerText,
                     fontSize = if (displayNumber.isBlank()) 18.sp else (maxWidth.value / displayNumber.length.coerceAtLeast(1) * 1.65f).coerceIn(12f, 28f).sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -284,7 +283,7 @@ internal fun DialerPad(
         }
 
         if (matchingContacts.isNotEmpty() && (number.isNotBlank() || !keypadVisible)) {
-            Text(if (number.isBlank()) "CONTACTS" else "MATCHING CONTACTS", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(if (number.isBlank()) "CONTACTS" else "MATCHING CONTACTS", color = dialerMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             matchingContacts.forEach { contact ->
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(CircleShape).combinedClickable(
@@ -294,8 +293,8 @@ internal fun DialerPad(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(contact.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text(formatDialerNumber(contact.number, showBengaliDigits), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text(contact.name, color = dialerText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(formatDialerNumber(contact.number, showBengaliDigits), color = dialerMuted, fontSize = 11.sp)
                     }
                     Icon(Icons.Default.Call, contentDescription = "Call ${contact.name}", tint = androidx.compose.ui.graphics.Color(0xFF20B77B))
                 }
@@ -324,7 +323,7 @@ internal fun DialerPad(
                         Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
                             row.forEach { (digit, letters) ->
                                 Surface(
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
+                                    color = dialerKeySurface.copy(alpha = 0.78f),
                                     shape = CircleShape,
                                     modifier = Modifier.size(keySize).semantics { contentDescription = "Key $digit $letters" }
                                         .combinedClickable(
@@ -344,8 +343,8 @@ internal fun DialerPad(
                                         )
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                        Text(digit, color = MaterialTheme.colorScheme.onSurface, fontSize = (keySize.value * 0.34f).sp, fontWeight = FontWeight.Medium)
-                                        if (letters.isNotEmpty()) Text(letters, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 8.sp, letterSpacing = 1.sp)
+                                        Text(digit, color = dialerText, fontSize = (keySize.value * 0.34f).sp, fontWeight = FontWeight.Medium)
+                                        if (letters.isNotEmpty()) Text(letters, color = dialerMuted, fontSize = 8.sp, letterSpacing = 1.sp)
                                     }
                                 }
                             }
@@ -381,7 +380,7 @@ internal fun DialerPad(
                             }
                         }
                         Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            color = dialerKeySurface,
                             shape = CircleShape,
                             modifier = Modifier.size(64.dp).semantics { contentDescription = "Delete last digit; long press to clear all" }
                                 .combinedClickable(
@@ -390,7 +389,7 @@ internal fun DialerPad(
                                 )
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Backspace, contentDescription = "Backspace", tint = MaterialTheme.colorScheme.onSurface)
+                                Icon(Icons.Default.Backspace, contentDescription = "Backspace", tint = dialerText)
                             }
                         }
                     }
@@ -400,8 +399,8 @@ internal fun DialerPad(
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
-                Text("বাংলা সংখ্যা", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                Text("Show digits in Bengali numerals", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                Text("বাংলা সংখ্যা", color = dialerText, fontSize = 12.sp)
+                Text("Show digits in Bengali numerals", color = dialerMuted, fontSize = 10.sp)
             }
             Switch(checked = showBengaliDigits, onCheckedChange = {
                 showBengaliDigits = it
@@ -410,8 +409,8 @@ internal fun DialerPad(
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
-                Text("Keypad tones", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                Text("Play a soft tone when a key is pressed", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                Text("Keypad tones", color = dialerText, fontSize = 12.sp)
+                Text("Play a soft tone when a key is pressed", color = dialerMuted, fontSize = 10.sp)
             }
             Switch(checked = keypadTones, onCheckedChange = {
                 keypadTones = it
