@@ -20,27 +20,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Auto-unzip project archive if present
+      - name: Unpack AimCall.zip if present
         shell: bash
         run: |
-          ZIP_FILE="AimCall-MIUI.zip"
-          if [ ! -f "$ZIP_FILE" ]; then
-            ZIP_FILE=$(ls -t *.zip 2>/dev/null | head -n 1 || true)
-          fi
-          if [ -n "$ZIP_FILE" ]; then
-            echo "Found zip archive: $ZIP_FILE"
-            mkdir -p _unzipped_src
-            unzip -q -o "$ZIP_FILE" -d _unzipped_src
-            rm -rf app/src/main/res/mipmap-* app/src/main/res/drawable/aimcall_icon* app/src/main/res/drawable/ic_launcher*
-            if [ -f "_unzipped_src/settings.gradle.kts" ]; then
-              cp -rf _unzipped_src/. .
+          if [ -f "AimCall.zip" ]; then
+            rm -rf _unpack
+            mkdir -p _unpack
+            unzip -q -o AimCall.zip -d _unpack
+            rm -f app/src/main/java/com/aimcall/ui/AimCallMiuiUi.kt
+            rm -f app/src/main/res/mipmap-*/ic_launcher*.webp
+            if [ -d "_unpack/AimCall-main" ]; then
+              cp -rf _unpack/AimCall-main/. .
             else
-              SUBDIR=$(find _unzipped_src -maxdepth 2 -name "settings.gradle.kts" -printf '%h\n' | head -n 1)
-              if [ -n "$SUBDIR" ]; then
-                cp -rf "$SUBDIR"/. .
-              fi
+              cp -rf _unpack/. .
             fi
-            rm -rf _unzipped_src
+            rm -rf _unpack
           fi
 
       - name: Set up JDK 17
@@ -77,7 +71,7 @@ jobs:
           TAG="aimcall-build-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" "${{ steps.apk.outputs.path }}#AimCall APK" \
             --title "AimCall build ${GITHUB_RUN_NUMBER}" \
-            --notes "MIUI-style AimCall arm64 Release APK."
+            --notes "AimCall Release APK (arm64-v8a)."
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
