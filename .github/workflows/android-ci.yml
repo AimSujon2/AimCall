@@ -48,34 +48,39 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build one arm64 release APK
+      - name: Build separate 64-bit & 32-bit release APKs
         run: gradle --no-daemon :app:assembleRelease
 
-      - name: Verify single APK output
-        id: apk
+      - name: Prepare renamed APKs
         shell: bash
         run: |
-          mapfile -t APKS < <(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk')
-          if [ "${#APKS[@]}" -ne 1 ]; then
-            echo "Expected exactly one APK, found ${#APKS[@]}"
-            printf '%s\n' "${APKS[@]}"
+          mkdir -p dist
+          ARM64=$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*arm64-v8a*.apk' | head -n 1)
+          ARM32=$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*armeabi-v7a*.apk' | head -n 1)
+          if [ -z "$ARM64" ] || [ -z "$ARM32" ]; then
+            echo "Expected both arm64-v8a and armeabi-v7a APKs!"
+            find app/build/outputs/apk/release -maxdepth 1 -type f
             exit 1
           fi
-          echo "path=${APKS[0]}" >> "$GITHUB_OUTPUT"
+          cp "$ARM64" dist/AimCall-64bit-arm64.apk
+          cp "$ARM32" dist/AimCall-32bit-armv7.apk
+          ls -lh dist/
 
-      - name: Publish direct APK download
+      - name: Publish both APKs to GitHub Releases
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="aimcall-build-${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" "${{ steps.apk.outputs.path }}#AimCall APK" \
-            --title "AimCall build ${GITHUB_RUN_NUMBER}" \
-            --notes "AimCall Release APK (arm64-v8a)."
+          gh release create "$TAG" \
+            "dist/AimCall-64bit-arm64.apk#AimCall 64-bit (Modern Phones)" \
+            "dist/AimCall-32bit-armv7.apk#AimCall 32-bit (Older Android 8+ Phones)" \
+            --title "AimCall v0.3.0 build ${GITHUB_RUN_NUMBER}" \
+            --notes "Two lightweight APKs: 64-bit (arm64-v8a) for modern phones and 32-bit (armeabi-v7a) for older Android 8.0+ phones."
 
-      - name: Upload APK artifact
+      - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: aimcall-arm64-apk
-          path: ${{ steps.apk.outputs.path }}
+          name: aimcall-apks
+          path: dist/*.apk
           if-no-files-found: error
