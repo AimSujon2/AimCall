@@ -27,7 +27,6 @@ jobs:
             rm -rf _unpack
             mkdir -p _unpack
             unzip -q -o AimCall.zip -d _unpack
-            rm -f app/src/main/java/com/aimcall/ui/AimCallMiuiUi.kt
             rm -f app/src/main/res/mipmap-*/ic_launcher*.webp
             if [ -d "_unpack/AimCall-main" ]; then
               cp -rf _unpack/AimCall-main/. .
@@ -48,35 +47,41 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build separate 64-bit & 32-bit release APKs
-        run: gradle --no-daemon :app:assembleRelease
+      - name: Build all 4 release APKs (SIP-only & Full, 64-bit & 32-bit)
+        run: gradle --no-daemon :app:assembleSipOnlyRelease :app:assembleFullRelease
 
       - name: Prepare renamed APKs
         shell: bash
         run: |
           mkdir -p dist
-          ARM64=$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*arm64-v8a*.apk' | head -n 1)
-          ARM32=$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*armeabi-v7a*.apk' | head -n 1)
-          if [ -z "$ARM64" ] || [ -z "$ARM32" ]; then
-            echo "Expected both arm64-v8a and armeabi-v7a APKs!"
-            find app/build/outputs/apk/release -maxdepth 1 -type f
+          SIP64=$(find app/build/outputs/apk/sipOnly/release -maxdepth 1 -type f -name '*arm64-v8a*.apk' | head -n 1)
+          SIP32=$(find app/build/outputs/apk/sipOnly/release -maxdepth 1 -type f -name '*armeabi-v7a*.apk' | head -n 1)
+          FULL64=$(find app/build/outputs/apk/full/release -maxdepth 1 -type f -name '*arm64-v8a*.apk' | head -n 1)
+          FULL32=$(find app/build/outputs/apk/full/release -maxdepth 1 -type f -name '*armeabi-v7a*.apk' | head -n 1)
+          if [ -z "$SIP64" ] || [ -z "$SIP32" ] || [ -z "$FULL64" ] || [ -z "$FULL32" ]; then
+            echo "Expected all 4 APKs (sipOnly + full, arm64-v8a + armeabi-v7a)!"
+            find app/build/outputs/apk -type f
             exit 1
           fi
-          cp "$ARM64" dist/AimCall-64bit-arm64.apk
-          cp "$ARM32" dist/AimCall-32bit-armv7.apk
+          cp "$SIP64" dist/AimCall-SIP-64bit-arm64.apk
+          cp "$SIP32" dist/AimCall-SIP-32bit-armv7.apk
+          cp "$FULL64" dist/AimCall-Full-64bit-arm64.apk
+          cp "$FULL32" dist/AimCall-Full-32bit-armv7.apk
           ls -lh dist/
 
-      - name: Publish both APKs to GitHub Releases
+      - name: Publish all 4 APKs to GitHub Releases
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="aimcall-build-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" \
-            "dist/AimCall-64bit-arm64.apk#AimCall 64-bit (Modern Phones)" \
-            "dist/AimCall-32bit-armv7.apk#AimCall 32-bit (Older Android 8+ Phones)" \
+            "dist/AimCall-SIP-64bit-arm64.apk#AimCall SIP Only 64-bit (Modern Phones)" \
+            "dist/AimCall-SIP-32bit-armv7.apk#AimCall SIP Only 32-bit (Older Android 8+ Phones)" \
+            "dist/AimCall-Full-64bit-arm64.apk#AimCall Full SIP+SIM 64-bit (Modern Phones)" \
+            "dist/AimCall-Full-32bit-armv7.apk#AimCall Full SIP+SIM 32-bit (Older Android 8+ Phones)" \
             --title "AimCall v0.3.0 build ${GITHUB_RUN_NUMBER}" \
-            --notes "Two lightweight APKs: 64-bit (arm64-v8a) for modern phones and 32-bit (armeabi-v7a) for older Android 8.0+ phones."
+            --notes "Four lightweight APKs: SIP-Only (64-bit & 32-bit) and Full SIP+SIM Default Dialer (64-bit & 32-bit). Android 8.0+ supported."
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
